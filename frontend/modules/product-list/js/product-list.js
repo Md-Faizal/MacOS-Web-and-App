@@ -2010,7 +2010,7 @@ export class ProductListApp extends AppWindow {
     this.viewContainer.addEventListener('click', this.viewContainerDelegator);
   }
 
-  showAddBatchDialog(productId, packSize) {
+  showAddBatchDialog(productId, packSize, { pendingVariant = null, isEdit = false } = {}) {
     const product = this.products.find(p => p.id == productId);
     if (!product) return;
     const app = this; // Store reference to app instance
@@ -2057,23 +2057,29 @@ export class ProductListApp extends AppWindow {
     dialogContainer.innerHTML = dialogHtml;
     document.body.appendChild(dialogContainer);
 
-    const overlay = document.getElementById('batchDialogOverlay');
-    const form = document.getElementById('batchForm');
-    const cancelBtn = document.querySelector('.dialog-cancel-btn');
+    const overlay = dialogContainer.querySelector('#batchDialogOverlay');
+    const form = overlay.querySelector('#batchForm');
+    const cancelBtn = overlay.querySelector('.dialog-cancel-btn');
 
     // Pre-select the remembered expiry year gap for this product
     const rememberedGap = getProductExpiryGap(product);
-    if (rememberedGap) document.getElementById('batchExpiryYears').value = String(rememberedGap);
+    if (rememberedGap) overlay.querySelector('#batchExpiryYears').value = String(rememberedGap);
+    overlay.querySelector('#batchNo')?.focus();
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const batchNo = document.getElementById('batchNo').value;
-      const mrp = parseFloat(document.getElementById('batchMrp').value);
-      const mfgDateValue = document.getElementById('batchMfgDate').value;
-      const expiryDateValue = document.getElementById('batchExpiryDate').value;
+      const batchNo = overlay.querySelector('#batchNo').value.trim();
+      const mrp = parseFloat(overlay.querySelector('#batchMrp').value);
+      const mfgDateValue = overlay.querySelector('#batchMfgDate').value;
+      const expiryDateValue = overlay.querySelector('#batchExpiryDate').value;
       const mfgDate = mfgDateValue ? new Date(mfgDateValue) : null;
       const expiryDate = expiryDateValue ? new Date(expiryDateValue) : null;
-      const unitsSold = parseInt(document.getElementById('batchUnitsSold').value) || 0;
+      const unitsSold = parseInt(overlay.querySelector('#batchUnitsSold').value) || 0;
+
+      if (!batchNo || isNaN(mrp)) {
+        app.notifications.show('Please fill in batch number and MRP!', 'warning', 2500);
+        return;
+      }
 
       // Only validate if both dates are provided
       if (mfgDate && expiryDate && expiryDate <= mfgDate) {
@@ -2081,22 +2087,39 @@ export class ProductListApp extends AppWindow {
         return;
       }
 
-      const variant = product.getVariant(packSize);
-      if (variant) {
-        if (variant.getBatch(batchNo)) {
-          app.notifications.show('This batch number already exists!', 'warning', 2000);
+      const targetVariant = pendingVariant || product.getVariant(packSize);
+      if (!targetVariant) return;
+
+      if (targetVariant.getBatch(batchNo)) {
+        app.notifications.show('This batch number already exists!', 'warning', 2000);
+        return;
+      }
+
+      const batch = new ProductBatch(batchNo, mfgDate, expiryDate, mrp, unitsSold);
+      targetVariant.addBatch(batch);
+      if (pendingVariant) {
+        product.addVariant(pendingVariant);
+      }
+      product.lastUpdated = new Date();
+
+      // Save to API
+      const success = await app.saveProductToAPI(product);
+      overlay.parentElement.remove();
+      if (success) {
+        if (pendingVariant) {
+          app.notifications.show(`${packSize} variant & batch ${batchNo} added`, 'success', 2000, 'Variant & Batch Added');
         } else {
-          const batch = new ProductBatch(batchNo, mfgDate, expiryDate, mrp, unitsSold);
-          variant.addBatch(batch);
-          product.lastUpdated = new Date();
-          // Save to API
-          const success = await app.saveProductToAPI(product);
-          overlay.parentElement.remove();
-          if (success) {
-            app.notifications.show(`Batch ${batchNo} added`, 'success', 2000, 'Batch Added');
-            app.renderAllProducts();
-          }
+          app.notifications.show(`Batch ${batchNo} added`, 'success', 2000, 'Batch Added');
         }
+        if (isEdit) {
+          app.renderEditProductView(productId);
+        } else {
+          app.renderAllProducts();
+        }
+      } else if (pendingVariant) {
+        const idx = product.variants.indexOf(pendingVariant);
+        if (idx !== -1) product.variants.splice(idx, 1);
+        app.notifications.show('Failed to add variant to API', 'error', 2500);
       }
     });
 
@@ -2105,9 +2128,9 @@ export class ProductListApp extends AppWindow {
     });
 
     // Auto-fill expiry date from Mfg Date + selected years
-    const batchMfgInput = document.getElementById('batchMfgDate');
-    const batchExpInput = document.getElementById('batchExpiryDate');
-    const batchExpYears = document.getElementById('batchExpiryYears');
+    const batchMfgInput = overlay.querySelector('#batchMfgDate');
+    const batchExpInput = overlay.querySelector('#batchExpiryDate');
+    const batchExpYears = overlay.querySelector('#batchExpiryYears');
     const autoFillExpiry = () => {
       const mfg = batchMfgInput.value;
       const yrs = parseInt(batchExpYears.value);
@@ -2869,35 +2892,13 @@ export class ProductListApp extends AppWindow {
         return;
       }
 
-      // Create new variant
+      // Create new variant and open the batch creation modal next
       const variant = new ProductVariant(packSize);
       variant.pack_size_value = packSizeNumber;
       variant.pack_size_type = packSizeUnit;
 
-      // Add at least one batch field
-      const batch = new ProductBatch('', null, null, 0, 0);
-      variant.addBatch(batch);
-
-      product.addVariant(variant);
-      product.lastUpdated = new Date();
-
-      // Save to API
-      const success = await app.saveProductToAPI(product);
       overlay.parentElement.remove();
-
-      if (success) {
-        app.notifications.show(`${packSize} variant added`, 'success', 2000, 'Variant Added');
-
-        // Re-render the appropriate view
-        if (isEdit) {
-          app.renderEditProductView(productId);
-        } else {
-          // In all products view
-          app.renderAllProducts();
-        }
-      } else {
-        app.notifications.show('Failed to add variant to API', 'error', 2500);
-      }
+      app.showAddBatchDialog(productId, packSize, { pendingVariant: variant, isEdit });
     });
 
     cancelBtn.addEventListener('click', () => {
