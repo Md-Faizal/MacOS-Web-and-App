@@ -2127,7 +2127,8 @@ export class ProductListApp extends AppWindow {
   }
 
   renderCreateProductView() {
-    this.viewContainer.innerHTML = `
+    const panel = this.viewContainer;
+    panel.innerHTML = `
       <div class="product-form-wrapper">
         <form id="productForm" class="product-form">
           <h3 class="form-section-title">Product Information</h3>
@@ -2176,16 +2177,17 @@ export class ProductListApp extends AppWindow {
 
     let variantCount = 0;
 
-    document.getElementById('addVariantField')?.addEventListener('click', () => {
+    panel.querySelector('#addVariantField')?.addEventListener('click', () => {
       variantCount++;
       this.addVariantField(variantCount);
     });
 
-    document.getElementById('productForm')?.addEventListener('submit', async (e) => {
+    const productForm = panel.querySelector('#productForm');
+    productForm?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const name = document.getElementById('productName').value.trim();
-      const category = document.getElementById('productCategory').value;
-      const classification = document.getElementById('productClassification').value;
+      const name = (productForm.querySelector('#productName')?.value || '').trim();
+      const category = productForm.querySelector('#productCategory')?.value || '';
+      const classification = productForm.querySelector('#productClassification')?.value || '';
 
       if (!name || !category || !classification) {
         this.notifications.show('Please fill in product name, category, and classification', 'warning', 2500);
@@ -2199,10 +2201,10 @@ export class ProductListApp extends AppWindow {
       const product = new Product(name, category, false);
       product.category_id = categoryId;
       product.classification = classification;
-      product.hsn_code = document.getElementById('productHsnCode')?.value?.trim() || '30049011';
+      product.hsn_code = productForm.querySelector('#productHsnCode')?.value?.trim() || '30049011';
 
       // Collect variants and batches
-      const variantElements = document.querySelectorAll('.variant-section');
+      const variantElements = productForm.querySelectorAll('.variant-section');
       let hasValidData = false;
 
       variantElements.forEach(vEl => {
@@ -2265,7 +2267,7 @@ export class ProductListApp extends AppWindow {
       }
     });
 
-    document.getElementById('cancelCreateBtn')?.addEventListener('click', () => {
+    panel.querySelector('#cancelCreateBtn')?.addEventListener('click', () => {
       this.switchView('all');
     });
 
@@ -2274,7 +2276,7 @@ export class ProductListApp extends AppWindow {
   }
 
   addVariantField(index) {
-    const container = document.getElementById('variantsContainer');
+    const container = this.viewContainer.querySelector('#variantsContainer');
     if (!container) return;
 
     // Detect unit from already-added variant fields
