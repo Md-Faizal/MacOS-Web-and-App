@@ -197,7 +197,8 @@ COUNT=0
 HEALTHY=false
 
 while [ $COUNT -lt $MAX_RETRIES ]; do
-    HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -m 2 "http://127.0.0.1:$TARGET_PORT/api/health" 2>/dev/null || echo "000")
+    HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -m 2 "http://127.0.0.1:$TARGET_PORT/api/health" 2>/dev/null || true)
+    HTTP_CODE="${HTTP_CODE:-000}"
     if [ "$HTTP_CODE" = "200" ]; then
         HEALTHY=true
         echo " [HTTP 200 - Healthy in ${COUNT}s!]"
@@ -207,6 +208,19 @@ while [ $COUNT -lt $MAX_RETRIES ]; do
     COUNT=$((COUNT + 1))
     if [ $((COUNT % 5)) -eq 0 ]; then
         echo -n ".[${COUNT}s:${HTTP_CODE}]"
+        CONTAINER_STATE=$(docker inspect --format '{{.RestartCount}} {{.State.Status}} {{.State.ExitCode}}' "macos-server-$TARGET_SLOT" 2>/dev/null || true)
+        RESTART_COUNT=$(echo "$CONTAINER_STATE" | awk '{print $1}')
+        C_STATUS=$(echo "$CONTAINER_STATE" | awk '{print $2}')
+        if [ -n "$RESTART_COUNT" ] && [ "$RESTART_COUNT" -ge 2 ] 2>/dev/null; then
+            echo ""
+            echo "❌ ERROR: Target container macos-server-$TARGET_SLOT is crash-looping (restarts=$RESTART_COUNT, status=$C_STATUS)!"
+            break
+        fi
+        if [ "$C_STATUS" = "exited" ] || [ "$C_STATUS" = "dead" ]; then
+            echo ""
+            echo "❌ ERROR: Target container macos-server-$TARGET_SLOT exited prematurely (status=$C_STATUS)!"
+            break
+        fi
     else
         echo -n "."
     fi
@@ -214,11 +228,14 @@ done
 echo ""
 
 if [ "$HEALTHY" != "true" ]; then
-    echo "❌ ERROR: Target container macos-server-$TARGET_SLOT failed to become healthy on port $TARGET_PORT after ${MAX_RETRIES}s!"
+    echo "❌ ERROR: Target container macos-server-$TARGET_SLOT failed to become healthy on port $TARGET_PORT after ${COUNT}s!"
     echo "Last response probe from http://127.0.0.1:$TARGET_PORT/api/health:"
     curl -v -m 5 "http://127.0.0.1:$TARGET_PORT/api/health" 2>&1 || true
     echo "Logs from macos-server-$TARGET_SLOT:"
-    docker compose -f "$COMPOSE_FILE" logs --tail 40 "macos-server-$TARGET_SLOT"
+    docker logs --tail 60 "macos-server-$TARGET_SLOT" 2>&1 || docker compose -f "$COMPOSE_FILE" logs --tail 60 "macos-server-$TARGET_SLOT" 2>&1 || true
+    echo "🧹 Stopping failed target container macos-server-$TARGET_SLOT..."
+    docker compose -f "$COMPOSE_FILE" stop "macos-server-$TARGET_SLOT" 2>/dev/null || true
+    docker rm -f "macos-server-$TARGET_SLOT" 2>/dev/null || true
     echo "Aborting switch. Live traffic remains uninterrupted on $CURRENT_ACTIVE."
     exit 1
 fi
