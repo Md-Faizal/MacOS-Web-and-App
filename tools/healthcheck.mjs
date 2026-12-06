@@ -64,11 +64,11 @@ async function main() {
   }
 
   // Backend health direct
-  results.push(await checkWithRetries('backend /api/health', async () => {
-    const r = await fetchJson(`${backendBase}/api/health`);
-    if (!r.ok) throw new Error(`backend /api/health failed: ${r.status}`);
+  results.push(await checkWithRetries('backend /health', async () => {
+    const r = await fetchJson(`${backendBase}/health`);
+    if (!r.ok) throw new Error(`backend /health failed: ${r.status}`);
     if (r.data?.status !== 'healthy') throw new Error(`backend unhealthy: ${JSON.stringify(r.data)}`);
-    return { name: 'backend /api/health', ...r };
+    return { name: 'backend /health', ...r };
   }));
 
   // Backend DB/settings health (stronger signal that DB is readable)
@@ -78,12 +78,12 @@ async function main() {
     return { name: 'backend /api/settings/health/status', ...r };
   }));
 
-  // Proxy health via frontend (/api/...): in dev this hits Vite proxy; in prod it hits server-prod proxy
-  results.push(await checkWithRetries('frontend proxy /api/health', async () => {
-    const r = await fetchJson(`${frontendBase}/api/health`);
-    if (!r.ok) throw new Error(`frontend proxy /api/health failed: ${r.status}`);
-    if (r.data?.status !== 'healthy') throw new Error(`proxy backend unhealthy: ${JSON.stringify(r.data)}`);
-    return { name: 'frontend proxy /api/health', ...r };
+  // Frontend health
+  results.push(await checkWithRetries('frontend /health', async () => {
+    const r = await fetchJson(`${frontendBase}/health`);
+    if (!r.ok) throw new Error(`frontend /health failed: ${r.status}`);
+    if (r.data?.status !== 'healthy') throw new Error(`frontend unhealthy: ${JSON.stringify(r.data)}`);
+    return { name: 'frontend /health', ...r };
   }));
 
   // Print summary
