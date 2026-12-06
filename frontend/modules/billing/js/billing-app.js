@@ -60,7 +60,7 @@ export class BillingAPI {
 
   async request(endpoint, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
-    const url = `${this.baseURL}${endpoint}`;
+    const url = options.useRootUrl ? endpoint : `${this.baseURL}${endpoint}`;
 
     // For non-GET requests (mutations: POST, PUT, DELETE, PATCH):
     if (method !== 'GET') {
@@ -392,7 +392,7 @@ export class BillingAPI {
 
   // Health Check
   async health() {
-    return this.request('/health');
+    return this.request('/health', { useRootUrl: true });
   }
 }
 

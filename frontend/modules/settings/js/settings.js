@@ -926,7 +926,7 @@ export class SettingsApp extends AppWindow {
             <div class="health-details" style="display: flex; flex-direction: column; gap: 8px;">
               <div class="health-detail-item">
                 <span class="detail-label">Public health:</span>
-                <span class="detail-value" id="publicHealthValue">Checking https://mac.faizal.uk/api/health...</span>
+                <span class="detail-value" id="publicHealthValue">Checking https://mac.faizal.uk/health...</span>
               </div>
               <div class="health-detail-item">
                 <span class="detail-label">Watchdog:</span>
@@ -1398,7 +1398,7 @@ export class SettingsApp extends AppWindow {
     }
 
     try {
-      const response = await fetch('/api/health');
+      const response = await fetch('/health');
       if (!response.ok) throw new Error('Backend responded with error');
 
       const backendData = await response.json();
@@ -1454,7 +1454,7 @@ export class SettingsApp extends AppWindow {
           }
           if (publicHealthEl) {
             const publicLabel = publicProbe.statusCode ? `HTTP ${publicProbe.statusCode}` : 'unknown';
-            publicHealthEl.textContent = publicOk ? `https://mac.faizal.uk/api/health → ${publicLabel}` : 'Public health check is currently degraded';
+            publicHealthEl.textContent = publicOk ? `https://mac.faizal.uk/health → ${publicLabel}` : 'Public health check is currently degraded';
           }
         }
 

@@ -38,6 +38,10 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api/, '/api')
         },
+        '/health': {
+          target: env.VITE_API_TARGET || 'http://localhost:3002',
+          changeOrigin: true
+        },
         // Proxy clean wallpaper storage hierarchy during development
         '/storage': {
           target: env.VITE_API_TARGET || 'http://localhost:3002',

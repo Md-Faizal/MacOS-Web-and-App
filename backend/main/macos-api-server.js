@@ -911,7 +911,7 @@ const apiDocumentationDocument = {
     system: {
       summary: 'Health checks, status endpoints, configuration, and operational diagnostics',
       routes: [
-        'GET /api/health',
+        'GET /health',
         'GET /api/status',
         'GET /api/debug/notes',
         'GET /api/android/update/check',
@@ -922,7 +922,7 @@ const apiDocumentationDocument = {
   examples: {
     healthCheck: {
       method: 'GET',
-      url: 'https://mac.faizal.uk/api/health',
+      url: 'https://mac.faizal.uk/health',
       response: {
         success: true,
         status: 'healthy',
@@ -1505,7 +1505,7 @@ app.get(['/public/product', '/public/product/:sku', '/public/batch/:batchId'], (
       }
       console.log('───────────────────────────────────────────────────────────');
       console.log(`📚 API Documentation: http://localhost:${port}/api`);
-      console.log(`💚 Health Check:      http://localhost:${port}/api/health`);
+      console.log(`💚 Health Check:      http://localhost:${port}/health`);
       console.log('═══════════════════════════════════════════════════════════\n');
     });
 

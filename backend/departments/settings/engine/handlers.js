@@ -1072,7 +1072,7 @@ module.exports = function (db) {
           const checkReq = http.request({
             hostname: '127.0.0.1',
             port: nextPort,
-            path: '/api/health',
+            path: '/health',
             method: 'GET',
             timeout: 2000
           }, (checkRes) => resolve(checkRes.statusCode === 200));

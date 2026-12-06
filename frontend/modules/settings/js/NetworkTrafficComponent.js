@@ -375,7 +375,7 @@ export class NetworkTrafficComponent {
         
         // Fire 10 parallel fast calls to simulate high throughput
         const pings = Array.from({ length: 8 }, () => 
-          fetch('/api/health').catch(() => {})
+          fetch('/health').catch(() => {})
         );
         await Promise.all(pings);
 
