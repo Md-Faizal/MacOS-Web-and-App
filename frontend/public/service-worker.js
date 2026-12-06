@@ -103,7 +103,7 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/api/auth/') ||
     url.pathname.startsWith('/api/profile/') ||
-    url.pathname === '/api/health' ||
+    url.pathname === '/health' ||
     url.pathname.startsWith('/api/ws') ||
     url.pathname.startsWith('/api/sse') ||
     url.pathname.endsWith('.mp4') ||

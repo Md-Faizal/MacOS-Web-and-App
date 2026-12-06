@@ -41,13 +41,14 @@ const serverAll = http.createServer((req, res) => {
   const proto = req.headers['x-forwarded-proto'] || 'http';
   const host = req.headers['x-forwarded-host'] || req.headers.host;
   
-  // Health endpoints must return live status instead of SPA fallback
-  if (req.url === '/healthz' || req.url === '/health' || req.url === '/api/healthz' || req.url === '/api/health') {
+  // Unified health endpoint must return live status instead of SPA fallback
+  if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       status: 'healthy',
+      healthy: true,
       ok: true,
-      service: 'frontend',
+      service: 'macos-frontend',
       timestamp: new Date().toISOString(),
       uptime: process.uptime()
     }));

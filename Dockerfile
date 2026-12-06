@@ -92,9 +92,9 @@ COPY --chown=node:node tools/ ./tools/
 # Switch to non-root user for security
 USER node
 
-# Health check against our Express health endpoint
+# Health check against unified /health endpoint
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -f http://127.0.0.1:${PORT}/api/health || exit 1
+  CMD curl -f http://127.0.0.1:${PORT}/health || exit 1
 
 EXPOSE 3001
 

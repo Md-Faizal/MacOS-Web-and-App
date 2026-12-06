@@ -747,11 +747,13 @@ app.use((err, req, res, next) => {
   return sendError(res, 'INTERNAL_SERVER_ERROR', err.message || 'Internal Server Error', null, err.status || 500, { requestId: req.requestId });
 });
 
-// API Health check endpoint
-app.get(['/api/health', '/api/healthz'], (req, res) => {
+// Unified Health check endpoint
+app.get('/health', (req, res) => {
   res.json({
     status: 'healthy',
+    healthy: true,
     ok: true,
+    service: 'macos-server',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     apis: {

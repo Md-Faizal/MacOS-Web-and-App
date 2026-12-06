@@ -248,7 +248,7 @@ jobs:
 
           check_port_health() {
             local port="$1"
-            curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null 2>&1
+            curl -fsS "http://127.0.0.1:${port}/health" >/dev/null 2>&1
           }
 
           for port in 3001 3004; do
