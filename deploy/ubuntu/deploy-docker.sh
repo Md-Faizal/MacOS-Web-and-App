@@ -197,7 +197,7 @@ COUNT=0
 HEALTHY=false
 
 while [ $COUNT -lt $MAX_RETRIES ]; do
-    HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -m 2 "http://127.0.0.1:$TARGET_PORT/api/health" 2>/dev/null || true)
+    HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -m 2 "http://127.0.0.1:$TARGET_PORT/health" 2>/dev/null || true)
     HTTP_CODE="${HTTP_CODE:-000}"
     if [ "$HTTP_CODE" = "200" ]; then
         HEALTHY=true
@@ -229,8 +229,8 @@ echo ""
 
 if [ "$HEALTHY" != "true" ]; then
     echo "❌ ERROR: Target container macos-server-$TARGET_SLOT failed to become healthy on port $TARGET_PORT after ${COUNT}s!"
-    echo "Last response probe from http://127.0.0.1:$TARGET_PORT/api/health:"
-    curl -v -m 5 "http://127.0.0.1:$TARGET_PORT/api/health" 2>&1 || true
+    echo "Last response probe from http://127.0.0.1:$TARGET_PORT/health:"
+    curl -v -m 5 "http://127.0.0.1:$TARGET_PORT/health" 2>&1 || true
     echo "Logs from macos-server-$TARGET_SLOT:"
     docker logs --tail 60 "macos-server-$TARGET_SLOT" 2>&1 || docker compose -f "$COMPOSE_FILE" logs --tail 60 "macos-server-$TARGET_SLOT" 2>&1 || true
     echo "🧹 Stopping failed target container macos-server-$TARGET_SLOT..."

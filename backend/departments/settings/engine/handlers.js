@@ -290,13 +290,13 @@ module.exports = function (db) {
         const standbySlot = activeSlot === 'blue' ? 'green' : 'blue';
         const standbyPort = standbySlot === 'green' ? 3004 : 3001;
 
-        const localHealth = await probeUrl(`http://127.0.0.1:${hostPort}/api/health`);
-        const localHealthz = await probeUrl(`http://127.0.0.1:${hostPort}/healthz`);
-        const publicHealth = await probeUrl('https://mac.faizal.uk/api/health');
-        const publicHealthz = await probeUrl('https://mac.faizal.uk/healthz');
+        const localHealth = await probeUrl(`http://127.0.0.1:${hostPort}/health`);
+        const localHealthz = localHealth;
+        const publicHealth = await probeUrl('https://mac.faizal.uk/health');
+        const publicHealthz = publicHealth;
 
         // Probe cos VM standby (10.0.0.195) — becomes live once cos Docker stack is deployed
-        const cosHealth = await probeUrl('http://10.0.0.195:3001/api/health').catch(() => ({ ok: false, status: 0 }));
+        const cosHealth = await probeUrl('http://10.0.0.195:3001/health').catch(() => ({ ok: false, status: 0 }));
         // Read cos replica age from the replicated DB snapshot directory
         let cosReplicaAge = null;
         const cosReplicaPathCandidates = [
@@ -415,7 +415,7 @@ module.exports = function (db) {
           policy: 'blue-green production failover',
           activeSlot,
           standbySlot,
-          healthChecks: ['/api/health', '/healthz'],
+          healthChecks: ['/health'],
           switchThreshold: 2,
           verifyThreshold: 2
         };

@@ -17,11 +17,11 @@ server {
     server_name erp.faizal.uk;
 
     # -------------------------------------------------------
-    # 1. Health probe — hits backend /api/health directly
+    # 1. Health probe — hits backend /health directly
     # -------------------------------------------------------
-    location = /healthz {
+    location = /health {
         access_log off;
-        proxy_pass http://macos_backend/api/health;
+        proxy_pass http://macos_backend/health;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
