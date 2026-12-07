@@ -278,6 +278,15 @@ echo "⚡ Reloading Nginx with zero downtime..."
 sudo systemctl reload nginx
 echo "✅ Traffic successfully switched to $TARGET_SLOT!"
 
+# Sync installed healthwatch watchdog script if present
+if [ -f "deploy/ubuntu/healthwatch.sh" ]; then
+    if ! cmp -s "deploy/ubuntu/healthwatch.sh" "/usr/local/bin/macos-healthwatch.sh" 2>/dev/null; then
+        echo "🔄 Updating /usr/local/bin/macos-healthwatch.sh..."
+        sudo cp "deploy/ubuntu/healthwatch.sh" "/usr/local/bin/macos-healthwatch.sh"
+        sudo chmod +x "/usr/local/bin/macos-healthwatch.sh"
+    fi
+fi
+
 # 7. Graceful Retirement of old container to free memory (954MB total VM RAM)
 echo "🧹 Stopping previous slot macos-server-$OLD_SLOT to preserve RAM..."
 sleep 2
