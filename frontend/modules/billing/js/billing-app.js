@@ -1977,7 +1977,14 @@ export class BillingApp extends AppWindow {
               bill_reference: o.bill_reference || '',
               total_amount: o.total_amount || 0,
               order_date: o.order_date || o.created_at,
+              qc_date: o.qc_date || '',
               delivery_date: o.delivery_date || '',
+              lr_no: o.lr_no || '',
+              lr_date: o.lr_date || '',
+              transport: o.transport || '',
+              cases: o.cases ?? 0,
+              order_notes: o.order_notes || '',
+              delivery_notes: o.delivery_notes || '',
               notes: o.notes || '',
               items: o.items || []
             };

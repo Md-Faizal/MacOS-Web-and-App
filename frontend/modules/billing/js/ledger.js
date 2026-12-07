@@ -1800,6 +1800,158 @@ class LedgerView {
     }
   }
 
+  escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  getLinkedOrdersForBill(bill) {
+    if (!bill) return [];
+    const scoped = typeof this.getScopedBillingData === 'function' ? this.getScopedBillingData() : null;
+    const orders = scoped?.orders || this.billingApp?.billingData?.orders || [];
+    if (!Array.isArray(orders) || orders.length === 0) return [];
+
+    const billRefs = [bill.invoice_no, bill.reference_no, bill.id]
+      .map(v => String(v || '').trim().toLowerCase())
+      .filter(Boolean);
+    if (billRefs.length === 0) return [];
+
+    const billCustomerId = bill.customer_id !== undefined && bill.customer_id !== null ? String(bill.customer_id) : '';
+
+    return orders.filter(order => {
+      if (!order) return false;
+      const orderRef = String(order.bill_reference || '').trim().toLowerCase();
+      if (!orderRef || !billRefs.includes(orderRef)) return false;
+      if (billCustomerId && order.customer_id !== undefined && order.customer_id !== null) {
+        return String(order.customer_id) === billCustomerId;
+      }
+      return true;
+    });
+  }
+
+  formatOrderStageLabel(order) {
+    const stage = String(order?.current_stage || order?.status || '').trim().toLowerCase();
+    if (stage === 'stage3' || stage === 'complete' || stage === 'completed' || stage === 'delivered') return 'DISPATCHED';
+    if (stage === 'stage2' || stage === 'qc' || stage === 'packing') return 'QC / PACKING';
+    if (stage === 'stage1' || stage === 'pending' || stage === 'ordered') return 'ORDERED';
+    return stage ? stage.toUpperCase() : 'ORDER';
+  }
+
+  renderOrderSummaryStrip(linkedOrders) {
+    if (!Array.isArray(linkedOrders) || linkedOrders.length === 0) return '';
+
+    return `
+      <div class="ledger-bill-order-strip" style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed #cccccc; display: flex; flex-direction: column; gap: 4px;">
+        ${linkedOrders.map(order => {
+          const orderNo = this.escapeHtml(order.order_number || `ORD-${order.id}`);
+          const stageLabel = this.escapeHtml(this.formatOrderStageLabel(order));
+          const orderDate = order.order_date ? this.formatCivilDisplayDate(order.order_date) : '';
+          const deliveryDate = order.delivery_date ? this.formatCivilDisplayDate(order.delivery_date) : '';
+          const items = Array.isArray(order.items) ? order.items : [];
+          const totalUnits = items.reduce((sum, it) => sum + Number(it.received_quantity > 0 ? it.received_quantity : (it.quantity ?? it.qty ?? 0)), 0);
+          const metaParts = [];
+          if (orderDate) metaParts.push(`Ord: ${orderDate}`);
+          if (deliveryDate) metaParts.push(`Del: ${deliveryDate}`);
+          if (items.length > 0) metaParts.push(`${items.length} item${items.length === 1 ? '' : 's'}${totalUnits > 0 ? ` (${totalUnits} qty)` : ''}`);
+          if (Number(order.cases) > 0) metaParts.push(`${Number(order.cases)} case${Number(order.cases) === 1 ? '' : 's'}`);
+          if (order.transport) metaParts.push(this.escapeHtml(order.transport));
+          if (order.lr_no) metaParts.push(`LR: ${this.escapeHtml(order.lr_no)}`);
+
+          return `
+            <div style="font-size: 10px; color: #222222; background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 2px; padding: 4px 6px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <span style="font-weight: 700; color: #000000;">📦 ${orderNo}</span>
+                <span style="font-size: 9px; font-weight: 800; padding: 1px 4px; border: 1px solid #374151; border-radius: 2px; background: #ffffff; color: #111827; letter-spacing: 0.3px;">${stageLabel}</span>
+              </div>
+              ${metaParts.length > 0 ? `<div style="font-size: 9px; color: #4b5563; margin-top: 2px; line-height: 1.3;">${metaParts.join(' · ')}</div>` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  renderExpandedOrderDetails(billId) {
+    const scoped = typeof this.getScopedBillingData === 'function' ? this.getScopedBillingData() : null;
+    const bills = scoped?.bills || this.billingApp?.billingData?.bills || [];
+    const bill = bills.find(b => String(b.id) === String(billId));
+    const linkedOrders = this.getLinkedOrdersForBill(bill);
+    if (!linkedOrders.length) return '';
+
+    return `
+      <div style="margin-bottom: 10px; padding: 8px; background: #ffffff; border: 1px solid #999999; border-radius: 2px;">
+        <div style="font-size: 10px; font-weight: 800; color: #000000; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">📦 Linked Order Details</div>
+        ${linkedOrders.map((order, idx) => {
+          const orderNo = this.escapeHtml(order.order_number || `ORD-${order.id}`);
+          const stageLabel = this.escapeHtml(this.formatOrderStageLabel(order));
+          const orderDate = order.order_date ? this.formatCivilDisplayDate(order.order_date) : '—';
+          const deliveryDate = order.delivery_date ? this.formatCivilDisplayDate(order.delivery_date) : '';
+          const lrDate = order.lr_date ? this.formatCivilDisplayDate(order.lr_date) : '';
+          const items = Array.isArray(order.items) ? order.items : [];
+          const notesText = order.delivery_notes || order.order_notes || order.notes || '';
+
+          const dispatchParts = [];
+          if (Number(order.cases) > 0) dispatchParts.push(`Cases: ${Number(order.cases)}`);
+          if (order.transport) dispatchParts.push(`Transport: ${this.escapeHtml(order.transport)}`);
+          if (order.lr_no) dispatchParts.push(`LR: ${this.escapeHtml(order.lr_no)}${lrDate ? ` (${lrDate})` : ''}`);
+
+          return `
+            <div style="${idx > 0 ? 'margin-top: 8px; padding-top: 8px; border-top: 1px dashed #cccccc;' : ''}">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;">
+                <span style="font-size: 11px; font-weight: 700; color: #000000;">${orderNo} <span style="font-size: 9px; font-weight: 800; padding: 1px 4px; border: 1px solid #000000; margin-left: 4px;">${stageLabel}</span></span>
+                <button type="button" onclick="event.stopPropagation(); window.currentLedgerView.openLinkedOrder('${order.id}')" style="font-size: 9px; padding: 2px 6px; background: #ffffff; color: #000000; border: 1px solid #000000; border-radius: 2px; cursor: pointer; font-weight: 700; font-family: 'Courier New', monospace;">OPEN ORDER ↗</button>
+              </div>
+              <div style="font-size: 10px; color: #333333; margin-bottom: 4px;">
+                Ordered: ${orderDate}${deliveryDate ? ` · Delivered: ${deliveryDate}` : ''}
+              </div>
+              ${dispatchParts.length > 0 ? `<div style="font-size: 10px; color: #333333; margin-bottom: 4px;">${dispatchParts.join(' · ')}</div>` : ''}
+              ${items.length > 0 ? `
+                <div style="margin-top: 4px; border-top: 1px dotted #cccccc; padding-top: 4px; display: flex; flex-direction: column; gap: 2px;">
+                  ${items.map(it => {
+                    const name = this.escapeHtml(it.product_name || 'Item');
+                    const packText = it.pack || (it.pack_size_value ? `${it.pack_size_value}${it.pack_size_type || ''}` : '');
+                    const extra = [packText ? this.escapeHtml(packText) : '', it.batch_no ? `Batch: ${this.escapeHtml(it.batch_no)}` : ''].filter(Boolean).join(' · ');
+                    const orderedQty = Number(it.quantity ?? it.qty ?? 0);
+                    const receivedQty = Number(it.received_quantity ?? it.received_qty ?? 0);
+                    const qtyLabel = receivedQty > 0 && receivedQty !== orderedQty
+                      ? `${receivedQty}/${orderedQty}`
+                      : `${orderedQty || receivedQty}`;
+                    const lineTotal = Number(it.line_total ?? ((receivedQty > 0 ? receivedQty : orderedQty) * Number(it.unit_price ?? it.price ?? 0)));
+                    return `
+                      <div style="display: flex; justify-content: space-between; gap: 8px; font-size: 10px; color: #111111;">
+                        <span>• <strong>${name}</strong>${extra ? ` <span style="color: #555555;">(${extra})</span>` : ''} × ${qtyLabel}</span>
+                        <span style="font-weight: 700; white-space: nowrap;">₹${lineTotal.toFixed(2)}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+              ${notesText ? `<div style="font-size: 9px; color: #555555; margin-top: 4px; font-style: italic;">Note: ${this.escapeHtml(notesText)}</div>` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  openLinkedOrder(orderId) {
+    const app = window.currentBillingApp || this.billingApp;
+    if (!app) return;
+    const scoped = typeof this.getScopedBillingData === 'function' ? this.getScopedBillingData() : null;
+    const orders = scoped?.orders || app.billingData?.orders || [];
+    const order = orders.find(o => String(o.id) === String(orderId));
+    app.switchView('orders');
+    if (order && typeof app.navigateToItem === 'function') {
+      setTimeout(() => {
+        app.navigateToItem({ data: order }, 'order');
+      }, 600);
+    }
+  }
+
   renderBillRecord(bill, settlementInfo, prefix = '') {
     const billId = bill.id; // Use the numeric database ID
     const invoiceNo = bill.invoice_no || billId; // Use invoice_no for API, fallback to ID
@@ -1874,6 +2026,7 @@ class LedgerView {
           <span style="font-weight: 700; color: #000000;">₹${amount}</span>
         </div>
         <div style="font-size: 10px; color: #666666; letter-spacing: 0.2px;">◆ ${bill.customer_name || 'Unknown'}</div>
+        ${this.renderOrderSummaryStrip(this.getLinkedOrdersForBill(bill))}
         <div id="details-${prefix}${billId}" style="display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid #cccccc;"></div>
       </div>
     `;
@@ -1950,6 +2103,7 @@ class LedgerView {
           record.style.boxShadow = 'none';
         } else {
           detailsDiv.innerHTML = `
+            ${this.renderExpandedOrderDetails(billId)}
             <div style="display: flex; gap: 4px; flex-wrap: wrap;">
               <button onclick="window.currentLedgerView.viewDocument('invoice', '${billId}')" style="font-size: 10px; padding: 6px 10px; background: #000000; color: #ffffff; border: 1px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 600; font-family: 'Courier New', monospace; letter-spacing: 0.3px;">◆ VIEW</button>
               <button onclick="window.currentBillingApp.exportBill('${billId}')" style="font-size: 10px; padding: 6px 10px; background: #ffffff; color: #000000; border: 1px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 600; font-family: 'Courier New', monospace; letter-spacing: 0.3px;">█ EXPORT</button>
@@ -2578,6 +2732,7 @@ class LedgerView {
               <span style="font-weight: 700; color: #000000;">₹${amount}</span>
             </div>
             <div style="font-size: 11px; color: #666666; letter-spacing: 0.2px;">◆ ${bill.customer_name || 'Unknown'}</div>
+            ${this.renderOrderSummaryStrip(this.getLinkedOrdersForBill(bill))}
             <div id="actions-${recordId}" style="display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid #e0e0e0;"></div>
           </div>
         `;
@@ -2820,7 +2975,8 @@ class LedgerView {
               <button onclick="window.currentBillingApp.printDocument('payment', '${recordIdValue}')" style="font-size: 10px; padding: 6px 10px; background: #ffffff; color: #000000; border: 1px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 600; font-family: 'Courier New', monospace; letter-spacing: 0.3px;">▲ PRINT</button>
               <button onclick="window.currentBillingApp.editPayment('${recordIdValue}')" style="font-size: 10px; padding: 6px 10px; background: #ffffff; color: #000000; border: 1px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 600; font-family: 'Courier New', monospace; letter-spacing: 0.3px;">✎ EDIT</button>`;
 
-          actionsDiv.innerHTML = `<div style="display: flex; gap: 4px; flex-wrap: wrap;">${actionButtons}</div>`;
+          const expandedOrderHtml = recordType === 'BILL' ? this.renderExpandedOrderDetails(recordIdValue) : '';
+          actionsDiv.innerHTML = `${expandedOrderHtml}<div style="display: flex; gap: 4px; flex-wrap: wrap;">${actionButtons}</div>`;
           
           // Attach event listeners to delete buttons
           const deleteBillBtn = actionsDiv.querySelector('.timeline-delete-bill');
