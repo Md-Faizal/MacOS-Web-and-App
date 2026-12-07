@@ -1847,16 +1847,28 @@ class LedgerView {
       ? LedgerView.getCivilDaysDiff(order.order_date, billRawDate)
       : null;
 
-    let totalDays = null;
+    const deliveryAnchor = order?.delivery_date || billRawDate;
+    let deliveryToSettleDays = null;
     let isSettled = false;
-    if (settlementInfo?.settled && order?.order_date) {
+
+    if (settlementInfo?.settled && deliveryAnchor) {
       isSettled = true;
-      totalDays = (processDays ?? 0) + Number(settlementInfo.days ?? 0);
-    } else if (order?.order_date) {
-      totalDays = LedgerView.getCivilDaysDiff(order.order_date);
+      const baseSettleDays = Number(settlementInfo.days ?? 0);
+      if (order?.delivery_date && billRawDate) {
+        const delParsed = LedgerView.parseCivilDate(order.delivery_date);
+        const billParsed = LedgerView.parseCivilDate(billRawDate);
+        const offsetDays = (delParsed && billParsed)
+          ? Math.round((billParsed.dateObj.getTime() - delParsed.dateObj.getTime()) / (1000 * 60 * 60 * 24))
+          : 0;
+        deliveryToSettleDays = Math.max(0, baseSettleDays + offsetDays);
+      } else {
+        deliveryToSettleDays = Math.max(0, baseSettleDays);
+      }
+    } else if (deliveryAnchor) {
+      deliveryToSettleDays = LedgerView.getCivilDaysDiff(deliveryAnchor);
     }
 
-    return { processDays, totalDays, isSettled };
+    return { processDays, totalDays: deliveryToSettleDays, isSettled };
   }
 
   renderOrderTimingBadges(order, bill, settlementInfo) {
@@ -1875,14 +1887,14 @@ class LedgerView {
 
     if (totalDays !== null) {
       let totalColor = '#6b7280';
-      let totalLabel = `⌛ ${totalDays}D ORD AGE`;
+      let totalLabel = `⌛ ${totalDays}D DEL AGE`;
       if (isSettled) {
         if (totalDays <= 5) totalColor = '#16a34a';
         else if (totalDays <= 10) totalColor = '#84cc16';
         else if (totalDays <= 20) totalColor = '#eab308';
         else if (totalDays <= 35) totalColor = '#f97316';
         else totalColor = '#dc2626';
-        totalLabel = `✓ ${totalDays}D ORD→SETTLED`;
+        totalLabel = `✓ ${totalDays}D DEL→SETTLED`;
       } else {
         if (totalDays <= 7) totalColor = '#6b7280';
         else if (totalDays <= 15) totalColor = '#eab308';
@@ -2016,6 +2028,38 @@ class LedgerView {
     }
   }
 
+  renderBillAmountWithDue(bill, settlementInfo) {
+    const amount = Number(bill?.total || 0).toFixed(2);
+    if (!settlementInfo) {
+      return `<span style="font-weight: 700; color: #000000;">₹${amount}</span>`;
+    }
+
+    const remaining = settlementInfo.settled ? 0 : Math.max(0, Number(settlementInfo.remaining ?? 0));
+    const paid = Number(settlementInfo.paid ?? 0);
+
+    let dueBg = '#dcfce7';
+    let dueBorder = '#22c55e';
+    let dueColor = '#15803d';
+    if (remaining > 0.01) {
+      if (paid > 0.01) {
+        dueBg = '#fef3c7';
+        dueBorder = '#f59e0b';
+        dueColor = '#b45309';
+      } else {
+        dueBg = '#fee2e2';
+        dueBorder = '#ef4444';
+        dueColor = '#b91c1c';
+      }
+    }
+
+    return `
+      <span style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
+        <span style="font-weight: 700; color: #000000;">₹${amount}</span>
+        <span class="invoice-due-badge" style="font-size: 9px; font-weight: 800; color: ${dueColor}; background: ${dueBg}; border: 1px solid ${dueBorder}; padding: 1px 5px; border-radius: 2px; white-space: nowrap; letter-spacing: 0.3px;">DUE ₹${remaining.toFixed(2)}</span>
+      </span>
+    `;
+  }
+
   renderBillRecord(bill, settlementInfo, prefix = '') {
     const billId = bill.id; // Use the numeric database ID
     const invoiceNo = bill.invoice_no || billId; // Use invoice_no for API, fallback to ID
@@ -2085,9 +2129,9 @@ class LedgerView {
             ${settlementHtml}
           </div>
         </div>
-        <div style="display: flex; justify-content: space-between; font-size: 11px; color: #333333; margin-bottom: 4px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #333333; margin-bottom: 4px; gap: 8px;">
           <span>█ <span class="editable-date">${date}</span></span>
-          <span style="font-weight: 700; color: #000000;">₹${amount}</span>
+          ${this.renderBillAmountWithDue(bill, settlementInfo)}
         </div>
         <div style="font-size: 10px; color: #666666; letter-spacing: 0.2px;">◆ ${bill.customer_name || 'Unknown'}</div>
         ${this.renderOrderSummaryStrip(this.getLinkedOrdersForBill(bill), bill, settlementInfo)}
@@ -2800,9 +2844,9 @@ class LedgerView {
               <div style="font-weight: 700; color: #000000; font-size: 13px; letter-spacing: 0.3px;">${displayId}</div>
               <div style="font-size: 10px; font-weight: 800; color: #000000; background: transparent; padding: 2px 4px; border: 1px solid #000000; border-radius: 2px; text-transform: uppercase; letter-spacing: 0.4px;">${statusSym} ${status}</div>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 12px; color: #000000; margin-bottom: 4px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #000000; margin-bottom: 4px; gap: 8px;">
               <span>█ <span class="editable-date">${dateStr}</span></span>
-              <span style="font-weight: 700; color: #000000;">₹${amount}</span>
+              ${this.renderBillAmountWithDue(bill, billSettlement)}
             </div>
             <div style="font-size: 11px; color: #666666; letter-spacing: 0.2px;">◆ ${bill.customer_name || 'Unknown'}</div>
             ${this.renderOrderSummaryStrip(this.getLinkedOrdersForBill(bill), bill, timelineSettlementMap[bill.id])}
