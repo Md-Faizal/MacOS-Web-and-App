@@ -77,6 +77,28 @@ const schema = `
     FOREIGN KEY (manifest_id) REFERENCES plant_manifests(id) ON DELETE CASCADE,
     FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS customer_rolling_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL,
+    product_id INTEGER,
+    variant_id INTEGER,
+    product_name TEXT NOT NULL,
+    pack_label TEXT,
+    quantity REAL NOT NULL DEFAULT 1,
+    unit_price REAL DEFAULT 0,
+    reason TEXT DEFAULT 'Out of stock',
+    source_order_id INTEGER,
+    source_order_item_id INTEGER,
+    source_order_number TEXT,
+    status TEXT DEFAULT 'pending',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (customer_id) REFERENCES contacts(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_rolling_customer_status ON customer_rolling_items(customer_id, status);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_rolling_source_item ON customer_rolling_items(source_order_item_id) WHERE source_order_item_id IS NOT NULL;
 `;
 
 module.exports = { schema };

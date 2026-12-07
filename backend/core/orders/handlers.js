@@ -7,6 +7,108 @@ module.exports = function (db) {
   const activityLogger = createActivityLogger(db);
   const manifestHandlers = createManifestHandlers(db);
 
+  // Ensure customer_rolling_items table exists on existing databases
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS customer_rolling_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_id INTEGER NOT NULL,
+        product_id INTEGER,
+        variant_id INTEGER,
+        product_name TEXT NOT NULL,
+        pack_label TEXT,
+        quantity REAL NOT NULL DEFAULT 1,
+        unit_price REAL DEFAULT 0,
+        reason TEXT DEFAULT 'Out of stock',
+        source_order_id INTEGER,
+        source_order_item_id INTEGER,
+        source_order_number TEXT,
+        status TEXT DEFAULT 'pending',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (customer_id) REFERENCES contacts(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_rolling_customer_status ON customer_rolling_items(customer_id, status);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_rolling_source_item ON customer_rolling_items(source_order_item_id) WHERE source_order_item_id IS NOT NULL;
+    `);
+  } catch (err) {
+    console.warn('[Orders] Could not ensure customer_rolling_items table:', err.message);
+  }
+
+  const syncUndeliveredOrderItems = (customerId = null) => {
+    try {
+      let sql = `
+        SELECT
+          oi.id AS order_item_id,
+          oi.order_id,
+          oi.product_id,
+          oi.variant_id,
+          oi.quantity,
+          COALESCE(oi.received_quantity, 0) AS received_quantity,
+          COALESCE(oi.unit_price, 0) AS unit_price,
+          oi.plant_status,
+          oi.plant_notes,
+          o.customer_id,
+          o.order_number,
+          COALESCE(p.name, 'Product') AS product_name,
+          v.pack_size_value,
+          v.pack_size_type
+        FROM order_items oi
+        JOIN orders o ON oi.order_id = o.id
+        LEFT JOIN products p ON oi.product_id = p.id
+        LEFT JOIN variants v ON oi.variant_id = v.id
+        WHERE (o.current_stage = 'stage3' OR o.status = 'complete')
+          AND COALESCE(o.status, '') != 'cancelled'
+          AND oi.quantity > COALESCE(oi.received_quantity, 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM customer_rolling_items cri WHERE cri.source_order_item_id = oi.id
+          )
+      `;
+      const params = [];
+      if (customerId !== null && customerId !== undefined && customerId !== '') {
+        sql += ' AND o.customer_id = ?';
+        params.push(customerId);
+      }
+
+      const missingRows = db.prepare(sql).all(...params);
+      if (!missingRows.length) return;
+
+      const insertStmt = db.prepare(`
+        INSERT OR IGNORE INTO customer_rolling_items (
+          customer_id, product_id, variant_id, product_name, pack_label,
+          quantity, unit_price, reason, source_order_id, source_order_item_id, source_order_number, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+      `);
+
+      const insertAll = db.transaction((rows) => {
+        for (const r of rows) {
+          const shortfall = Math.max(0, Number(r.quantity || 0) - Number(r.received_quantity || 0));
+          if (shortfall <= 0) continue;
+          const packLabel = r.pack_size_value ? `${r.pack_size_value} ${r.pack_size_type || ''}`.trim() : '';
+          const reason = (r.plant_notes && String(r.plant_notes).trim())
+            || (r.plant_status === 'out_of_stock' ? 'Out of stock' : 'Not delivered');
+          insertStmt.run(
+            r.customer_id,
+            r.product_id || null,
+            r.variant_id || null,
+            r.product_name || 'Product',
+            packLabel,
+            shortfall,
+            Number(r.unit_price || 0),
+            reason,
+            r.order_id,
+            r.order_item_id,
+            r.order_number || ''
+          );
+        }
+      });
+
+      insertAll(missingRows);
+    } catch (err) {
+      console.error('[Orders] syncUndeliveredOrderItems error:', err);
+    }
+  };
+
   // Helper to fetch full order with items and details
   const getFullOrderById = (id) => {
     const orderStmt = db.prepare(`
@@ -646,6 +748,161 @@ module.exports = function (db) {
         res.status(500).json({ error: error.message });
       }
   },
+
+    getRollingListCounts: (req, res) => {
+      try {
+        syncUndeliveredOrderItems(null);
+        const rows = db.prepare(`
+          SELECT customer_id, COUNT(*) as pending_count
+          FROM customer_rolling_items
+          WHERE status = 'pending'
+          GROUP BY customer_id
+        `).all();
+        const counts = {};
+        rows.forEach(r => {
+          if (isCustomerAccessible(req, r.customer_id)) {
+            counts[r.customer_id] = r.pending_count;
+          }
+        });
+        res.json({ success: true, counts });
+      } catch (err) {
+        console.error('[Orders] getRollingListCounts error:', err);
+        res.status(500).json({ error: err.message });
+      }
+    },
+
+    getCustomerRollingList: (req, res) => {
+      try {
+        const customerId = req.params.customerId;
+        if (!customerId) return res.status(400).json({ error: 'customerId is required' });
+        if (!isCustomerAccessible(req, customerId)) {
+          return res.status(403).json({ error: 'Access denied to this customer' });
+        }
+
+        syncUndeliveredOrderItems(customerId);
+
+        const pendingItems = db.prepare(`
+          SELECT * FROM customer_rolling_items
+          WHERE customer_id = ? AND status = 'pending'
+          ORDER BY created_at DESC, id DESC
+        `).all(customerId);
+
+        const historyItems = db.prepare(`
+          SELECT * FROM customer_rolling_items
+          WHERE customer_id = ? AND status != 'pending'
+          ORDER BY updated_at DESC, id DESC
+          LIMIT 30
+        `).all(customerId);
+
+        res.json({
+          success: true,
+          items: pendingItems,
+          history: historyItems
+        });
+      } catch (err) {
+        console.error('[Orders] getCustomerRollingList error:', err);
+        res.status(500).json({ error: err.message });
+      }
+    },
+
+    addRollingListItem: (req, res) => {
+      try {
+        const {
+          customer_id,
+          product_id = null,
+          variant_id = null,
+          product_name,
+          pack_label = '',
+          quantity = 1,
+          unit_price = 0,
+          reason = 'Out of stock'
+        } = req.body || {};
+
+        if (!customer_id || !product_name || !String(product_name).trim()) {
+          return res.status(400).json({ error: 'customer_id and product_name are required' });
+        }
+        if (!isCustomerAccessible(req, customer_id)) {
+          return res.status(403).json({ error: 'Access denied to this customer' });
+        }
+
+        const qty = Math.max(0.01, Number(quantity) || 1);
+        const result = db.prepare(`
+          INSERT INTO customer_rolling_items (
+            customer_id, product_id, variant_id, product_name, pack_label,
+            quantity, unit_price, reason, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+        `).run(
+          customer_id,
+          product_id || null,
+          variant_id || null,
+          String(product_name).trim(),
+          String(pack_label || '').trim(),
+          qty,
+          Number(unit_price) || 0,
+          String(reason || 'Out of stock').trim()
+        );
+
+        const created = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(result.lastInsertRowid);
+        res.json({ success: true, item: created });
+      } catch (err) {
+        console.error('[Orders] addRollingListItem error:', err);
+        res.status(500).json({ error: err.message });
+      }
+    },
+
+    updateRollingListItem: (req, res) => {
+      try {
+        const itemId = req.params.itemId;
+        const existing = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(itemId);
+        if (!existing) return res.status(404).json({ error: 'Rolling item not found' });
+        if (!isCustomerAccessible(req, existing.customer_id)) {
+          return res.status(403).json({ error: 'Access denied to this customer' });
+        }
+
+        const { status, quantity, reason } = req.body || {};
+        const nextStatus = ['pending', 'completed', 'removed'].includes(status) ? status : existing.status;
+        const nextQty = quantity !== undefined ? Math.max(0.01, Number(quantity) || 1) : existing.quantity;
+        const nextReason = reason !== undefined ? String(reason).trim() : existing.reason;
+
+        db.prepare(`
+          UPDATE customer_rolling_items
+          SET status = ?, quantity = ?, reason = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).run(nextStatus, nextQty, nextReason, itemId);
+
+        const updated = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(itemId);
+        res.json({ success: true, item: updated });
+      } catch (err) {
+        console.error('[Orders] updateRollingListItem error:', err);
+        res.status(500).json({ error: err.message });
+      }
+    },
+
+    deleteRollingListItem: (req, res) => {
+      try {
+        const itemId = req.params.itemId;
+        const existing = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(itemId);
+        if (!existing) return res.status(404).json({ error: 'Rolling item not found' });
+        if (!isCustomerAccessible(req, existing.customer_id)) {
+          return res.status(403).json({ error: 'Access denied to this customer' });
+        }
+
+        // Soft-remove if linked to an order_item so auto-sync doesn't re-create it
+        if (existing.source_order_item_id) {
+          db.prepare(`
+            UPDATE customer_rolling_items
+            SET status = 'removed', updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `).run(itemId);
+        } else {
+          db.prepare('DELETE FROM customer_rolling_items WHERE id = ?').run(itemId);
+        }
+        res.json({ success: true });
+      } catch (err) {
+        console.error('[Orders] deleteRollingListItem error:', err);
+        res.status(500).json({ error: err.message });
+      }
+    },
 
     ...manifestHandlers
 };

@@ -11,6 +11,13 @@ module.exports = function(router, handlers) {
   router.put('/manifests/:id', handlers.updateManifest);
   router.delete('/manifests/:id', handlers.deleteManifest);
 
+  // Customer Rolling List routes (must come before /:id)
+  router.get('/rolling-list/counts', handlers.getRollingListCounts);
+  router.get('/rolling-list/:customerId', handlers.getCustomerRollingList);
+  router.post('/rolling-list', handlers.addRollingListItem);
+  router.patch('/rolling-list/:itemId', handlers.updateRollingListItem);
+  router.delete('/rolling-list/:itemId', handlers.deleteRollingListItem);
+
   // Core order routes
   router.post('/resolve-invoice-qr', handlers.resolveInvoiceQr);
   router.post('/', handlers.createOrder);
