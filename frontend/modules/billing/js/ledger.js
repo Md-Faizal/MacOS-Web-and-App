@@ -2054,8 +2054,8 @@ class LedgerView {
 
     return `
       <span style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
-        <span style="font-weight: 700; color: #000000;">₹${amount}</span>
         <span class="invoice-due-badge" style="font-size: 9px; font-weight: 800; color: ${dueColor}; background: ${dueBg}; border: 1px solid ${dueBorder}; padding: 1px 5px; border-radius: 2px; white-space: nowrap; letter-spacing: 0.3px;">DUE ₹${remaining.toFixed(2)}</span>
+        <span style="font-weight: 700; color: #000000;">₹${amount}</span>
       </span>
     `;
   }
