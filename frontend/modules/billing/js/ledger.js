@@ -1841,14 +1841,75 @@ class LedgerView {
     return stage ? stage.toUpperCase() : 'ORDER';
   }
 
-  renderOrderSummaryStrip(linkedOrders) {
+  getOrderTimingMetrics(order, bill, settlementInfo) {
+    const billRawDate = bill?.invoice_date || bill?.bill_date || bill?.created_at;
+    const processDays = (order?.order_date && billRawDate)
+      ? LedgerView.getCivilDaysDiff(order.order_date, billRawDate)
+      : null;
+
+    let totalDays = null;
+    let isSettled = false;
+    if (settlementInfo?.settled && order?.order_date) {
+      isSettled = true;
+      totalDays = (processDays ?? 0) + Number(settlementInfo.days ?? 0);
+    } else if (order?.order_date) {
+      totalDays = LedgerView.getCivilDaysDiff(order.order_date);
+    }
+
+    return { processDays, totalDays, isSettled };
+  }
+
+  renderOrderTimingBadges(order, bill, settlementInfo) {
+    const { processDays, totalDays, isSettled } = this.getOrderTimingMetrics(order, bill, settlementInfo);
+    const badges = [];
+
+    if (processDays !== null) {
+      let procColor = '#16a34a';
+      if (processDays > 7) procColor = '#dc2626';
+      else if (processDays > 3) procColor = '#eab308';
+      else if (processDays > 1) procColor = '#2563eb';
+      badges.push(
+        `<span style="font-size: 8px; font-weight: 900; color: #ffffff; background: ${procColor}; padding: 2px 5px; border-radius: 2px; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid rgba(0,0,0,0.12);">⚡ ${processDays}D PROCESS</span>`
+      );
+    }
+
+    if (totalDays !== null) {
+      let totalColor = '#6b7280';
+      let totalLabel = `⌛ ${totalDays}D ORD AGE`;
+      if (isSettled) {
+        if (totalDays <= 5) totalColor = '#16a34a';
+        else if (totalDays <= 10) totalColor = '#84cc16';
+        else if (totalDays <= 20) totalColor = '#eab308';
+        else if (totalDays <= 35) totalColor = '#f97316';
+        else totalColor = '#dc2626';
+        totalLabel = `✓ ${totalDays}D ORD→SETTLED`;
+      } else {
+        if (totalDays <= 7) totalColor = '#6b7280';
+        else if (totalDays <= 15) totalColor = '#eab308';
+        else if (totalDays <= 30) totalColor = '#f97316';
+        else totalColor = '#dc2626';
+      }
+      badges.push(
+        `<span style="font-size: 8px; font-weight: 900; color: #ffffff; background: ${totalColor}; padding: 2px 5px; border-radius: 2px; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid rgba(0,0,0,0.12);">${totalLabel}</span>`
+      );
+    }
+
+    return badges.join(' ');
+  }
+
+  renderOrderSummaryStrip(linkedOrders, bill = null, settlementInfo = null) {
     if (!Array.isArray(linkedOrders) || linkedOrders.length === 0) return '';
 
     return `
       <div class="ledger-bill-order-strip" style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed #cccccc; display: flex; flex-direction: column; gap: 4px;">
         ${linkedOrders.map(order => {
           const orderNo = this.escapeHtml(order.order_number || `ORD-${order.id}`);
-          const stageLabel = this.escapeHtml(this.formatOrderStageLabel(order));
+          const stageRaw = String(order?.current_stage || order?.status || '').trim().toLowerCase();
+          const isDispatched = stageRaw === 'stage3' || stageRaw === 'complete' || stageRaw === 'completed' || stageRaw === 'delivered';
+          const stageBadge = !isDispatched
+            ? `<span style="font-size: 8px; font-weight: 800; padding: 2px 5px; border: 1px solid #374151; border-radius: 2px; background: #ffffff; color: #111827; letter-spacing: 0.4px;">${this.escapeHtml(this.formatOrderStageLabel(order))}</span>`
+            : '';
+          const timingBadgesHtml = this.renderOrderTimingBadges(order, bill, settlementInfo);
           const orderDate = order.order_date ? this.formatCivilDisplayDate(order.order_date) : '';
           const deliveryDate = order.delivery_date ? this.formatCivilDisplayDate(order.delivery_date) : '';
           const items = Array.isArray(order.items) ? order.items : [];
@@ -1862,12 +1923,15 @@ class LedgerView {
           if (order.lr_no) metaParts.push(`LR: ${this.escapeHtml(order.lr_no)}`);
 
           return `
-            <div style="font-size: 10px; color: #222222; background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 2px; padding: 4px 6px;">
+            <div style="font-size: 10px; color: #222222; background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 2px; padding: 5px 6px;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <span style="font-weight: 700; color: #000000;">📦 ${orderNo}</span>
-                <span style="font-size: 9px; font-weight: 800; padding: 1px 4px; border: 1px solid #374151; border-radius: 2px; background: #ffffff; color: #111827; letter-spacing: 0.3px;">${stageLabel}</span>
+                <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                  ${timingBadgesHtml}
+                  ${stageBadge}
+                </div>
               </div>
-              ${metaParts.length > 0 ? `<div style="font-size: 9px; color: #4b5563; margin-top: 2px; line-height: 1.3;">${metaParts.join(' · ')}</div>` : ''}
+              ${metaParts.length > 0 ? `<div style="font-size: 9px; color: #4b5563; margin-top: 3px; line-height: 1.3;">${metaParts.join(' · ')}</div>` : ''}
             </div>
           `;
         }).join('')}
@@ -1875,7 +1939,7 @@ class LedgerView {
     `;
   }
 
-  renderExpandedOrderDetails(billId) {
+  renderExpandedOrderDetails(billId, settlementInfo = null) {
     const scoped = typeof this.getScopedBillingData === 'function' ? this.getScopedBillingData() : null;
     const bills = scoped?.bills || this.billingApp?.billingData?.bills || [];
     const bill = bills.find(b => String(b.id) === String(billId));
@@ -1887,7 +1951,7 @@ class LedgerView {
         <div style="font-size: 10px; font-weight: 800; color: #000000; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">📦 Linked Order Details</div>
         ${linkedOrders.map((order, idx) => {
           const orderNo = this.escapeHtml(order.order_number || `ORD-${order.id}`);
-          const stageLabel = this.escapeHtml(this.formatOrderStageLabel(order));
+          const timingBadgesHtml = this.renderOrderTimingBadges(order, bill, settlementInfo);
           const orderDate = order.order_date ? this.formatCivilDisplayDate(order.order_date) : '—';
           const deliveryDate = order.delivery_date ? this.formatCivilDisplayDate(order.delivery_date) : '';
           const lrDate = order.lr_date ? this.formatCivilDisplayDate(order.lr_date) : '';
@@ -1902,7 +1966,7 @@ class LedgerView {
           return `
             <div style="${idx > 0 ? 'margin-top: 8px; padding-top: 8px; border-top: 1px dashed #cccccc;' : ''}">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;">
-                <span style="font-size: 11px; font-weight: 700; color: #000000;">${orderNo} <span style="font-size: 9px; font-weight: 800; padding: 1px 4px; border: 1px solid #000000; margin-left: 4px;">${stageLabel}</span></span>
+                <span style="font-size: 11px; font-weight: 700; color: #000000; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">${orderNo} ${timingBadgesHtml}</span>
                 <button type="button" onclick="event.stopPropagation(); window.currentLedgerView.openLinkedOrder('${order.id}')" style="font-size: 9px; padding: 2px 6px; background: #ffffff; color: #000000; border: 1px solid #000000; border-radius: 2px; cursor: pointer; font-weight: 700; font-family: 'Courier New', monospace;">OPEN ORDER ↗</button>
               </div>
               <div style="font-size: 10px; color: #333333; margin-bottom: 4px;">
@@ -2013,7 +2077,7 @@ class LedgerView {
     });
 
     return `
-      <div class="ledger-bill-record" data-bill-id="${billId}" data-invoice-no="${invoiceNo}" data-worker-audit='${billAuditInfo.replace(/'/g, "&#39;")}' style="padding: 12px; background: ${statusBg}; border: 1px solid ${statusBorder}; border-radius: 2px; margin-bottom: 8px; cursor: pointer; transition: all 0.15s; font-family: 'Courier New', monospace;">
+      <div class="ledger-bill-record" data-bill-id="${billId}" data-invoice-no="${invoiceNo}" data-settled="${settlementInfo?.settled ? '1' : '0'}" data-settlement-days="${settlementInfo?.days ?? ''}" data-worker-audit='${billAuditInfo.replace(/'/g, "&#39;")}' style="padding: 12px; background: ${statusBg}; border: 1px solid ${statusBorder}; border-radius: 2px; margin-bottom: 8px; cursor: pointer; transition: all 0.15s; font-family: 'Courier New', monospace;">
         <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 6px;">
           <div style="font-weight: 700; color: #000000; font-size: 12px; letter-spacing: 0.3px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;"><span>${displayId}</span> ${workerBadgeHtml}</div>
           <div style="display: flex; flex-direction: column; align-items: flex-end;">
@@ -2026,7 +2090,7 @@ class LedgerView {
           <span style="font-weight: 700; color: #000000;">₹${amount}</span>
         </div>
         <div style="font-size: 10px; color: #666666; letter-spacing: 0.2px;">◆ ${bill.customer_name || 'Unknown'}</div>
-        ${this.renderOrderSummaryStrip(this.getLinkedOrdersForBill(bill))}
+        ${this.renderOrderSummaryStrip(this.getLinkedOrdersForBill(bill), bill, settlementInfo)}
         <div id="details-${prefix}${billId}" style="display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid #cccccc;"></div>
       </div>
     `;
@@ -2102,8 +2166,11 @@ class LedgerView {
           record.style.borderColor = '#666666';
           record.style.boxShadow = 'none';
         } else {
+          const settlementInfo = record.dataset.settlementDays !== ''
+            ? { settled: record.dataset.settled === '1', days: Number(record.dataset.settlementDays) }
+            : null;
           detailsDiv.innerHTML = `
-            ${this.renderExpandedOrderDetails(billId)}
+            ${this.renderExpandedOrderDetails(billId, settlementInfo)}
             <div style="display: flex; gap: 4px; flex-wrap: wrap;">
               <button onclick="window.currentLedgerView.viewDocument('invoice', '${billId}')" style="font-size: 10px; padding: 6px 10px; background: #000000; color: #ffffff; border: 1px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 600; font-family: 'Courier New', monospace; letter-spacing: 0.3px;">◆ VIEW</button>
               <button onclick="window.currentBillingApp.exportBill('${billId}')" style="font-size: 10px; padding: 6px 10px; background: #ffffff; color: #000000; border: 1px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 600; font-family: 'Courier New', monospace; letter-spacing: 0.3px;">█ EXPORT</button>
@@ -2658,8 +2725,13 @@ class LedgerView {
     const recordsToProcess = window.currentSelectedCustomer 
       ? ledgerData.filter(c => c.customerName === window.currentSelectedCustomer)
       : ledgerData;
-    
+
+    const timelineSettlementMap = {};
     recordsToProcess.forEach(customer => {
+      try {
+        const customerMap = this.calculateSettlementMap(customer.bills || [], customer.payments || [], customer.opening_balance || 0);
+        Object.assign(timelineSettlementMap, customerMap);
+      } catch (_) {}
       (customer.bills || []).forEach(bill => {
         allRecords.push({
           type: 'BILL',
@@ -2721,8 +2793,9 @@ class LedgerView {
         const statusBg = status === 'Paid' ? '#ffffff' : (status === 'Overdue' ? '#f5f5f5' : '#fafafa');
         const amount = (bill.total || 0).toFixed(2);
 
+        const billSettlement = timelineSettlementMap[bill.id];
         cardHTML = `
-          <div class="timeline-record-card ledger-bill-record" data-record-id="${recordId}" data-bill-id="${bill.id}" data-invoice-no="${bill.invoice_no || bill.id}" style="padding: 12px 16px; border: 1px solid ${statusBorder}; border-radius: 3px; background: ${statusBg}; transition: all 0.15s; font-family: 'Courier New', monospace;">
+          <div class="timeline-record-card ledger-bill-record" data-record-id="${recordId}" data-bill-id="${bill.id}" data-invoice-no="${bill.invoice_no || bill.id}" data-settled="${billSettlement?.settled ? '1' : '0'}" data-settlement-days="${billSettlement?.days ?? ''}" style="padding: 12px 16px; border: 1px solid ${statusBorder}; border-radius: 3px; background: ${statusBg}; transition: all 0.15s; font-family: 'Courier New', monospace;">
             <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 8px;">
               <div style="font-weight: 700; color: #000000; font-size: 13px; letter-spacing: 0.3px;">${displayId}</div>
               <div style="font-size: 10px; font-weight: 800; color: #000000; background: transparent; padding: 2px 4px; border: 1px solid #000000; border-radius: 2px; text-transform: uppercase; letter-spacing: 0.4px;">${statusSym} ${status}</div>
@@ -2732,7 +2805,7 @@ class LedgerView {
               <span style="font-weight: 700; color: #000000;">₹${amount}</span>
             </div>
             <div style="font-size: 11px; color: #666666; letter-spacing: 0.2px;">◆ ${bill.customer_name || 'Unknown'}</div>
-            ${this.renderOrderSummaryStrip(this.getLinkedOrdersForBill(bill))}
+            ${this.renderOrderSummaryStrip(this.getLinkedOrdersForBill(bill), bill, timelineSettlementMap[bill.id])}
             <div id="actions-${recordId}" style="display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid #e0e0e0;"></div>
           </div>
         `;
@@ -2975,7 +3048,10 @@ class LedgerView {
               <button onclick="window.currentBillingApp.printDocument('payment', '${recordIdValue}')" style="font-size: 10px; padding: 6px 10px; background: #ffffff; color: #000000; border: 1px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 600; font-family: 'Courier New', monospace; letter-spacing: 0.3px;">▲ PRINT</button>
               <button onclick="window.currentBillingApp.editPayment('${recordIdValue}')" style="font-size: 10px; padding: 6px 10px; background: #ffffff; color: #000000; border: 1px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 600; font-family: 'Courier New', monospace; letter-spacing: 0.3px;">✎ EDIT</button>`;
 
-          const expandedOrderHtml = recordType === 'BILL' ? this.renderExpandedOrderDetails(recordIdValue) : '';
+          const cardSettlement = card && card.dataset.settlementDays !== ''
+            ? { settled: card.dataset.settled === '1', days: Number(card.dataset.settlementDays) }
+            : null;
+          const expandedOrderHtml = recordType === 'BILL' ? this.renderExpandedOrderDetails(recordIdValue, cardSettlement) : '';
           actionsDiv.innerHTML = `${expandedOrderHtml}<div style="display: flex; gap: 4px; flex-wrap: wrap;">${actionButtons}</div>`;
           
           // Attach event listeners to delete buttons
