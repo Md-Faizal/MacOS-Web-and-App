@@ -18,6 +18,8 @@ module.exports = function (db) {
         product_name TEXT NOT NULL,
         pack_label TEXT,
         quantity REAL NOT NULL DEFAULT 1,
+        ordered_quantity REAL DEFAULT 0,
+        delivered_quantity REAL DEFAULT 0,
         unit_price REAL DEFAULT 0,
         reason TEXT DEFAULT 'Out of stock',
         notes_history TEXT DEFAULT '[]',
@@ -34,6 +36,12 @@ module.exports = function (db) {
     `);
     try {
       db.exec(`ALTER TABLE customer_rolling_items ADD COLUMN notes_history TEXT DEFAULT '[]'`);
+    } catch (_) {}
+    try {
+      db.exec(`ALTER TABLE customer_rolling_items ADD COLUMN ordered_quantity REAL DEFAULT 0`);
+    } catch (_) {}
+    try {
+      db.exec(`ALTER TABLE customer_rolling_items ADD COLUMN delivered_quantity REAL DEFAULT 0`);
     } catch (_) {}
   } catch (err) {
     console.warn('[Orders] Could not ensure customer_rolling_items table:', err.message);
@@ -132,9 +140,9 @@ module.exports = function (db) {
           });
           db.prepare(`
             UPDATE customer_rolling_items
-            SET quantity = ?, notes_history = ?, updated_at = CURRENT_TIMESTAMP
+            SET quantity = ?, delivered_quantity = COALESCE(delivered_quantity, 0) + ?, notes_history = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
-          `).run(remaining, JSON.stringify(notes), rItem.id);
+          `).run(remaining, deliveredQty, JSON.stringify(notes), rItem.id);
         }
       }
 
@@ -213,20 +221,21 @@ module.exports = function (db) {
       const insertStmt = db.prepare(`
         INSERT OR IGNORE INTO customer_rolling_items (
           customer_id, product_id, variant_id, product_name, pack_label,
-          quantity, unit_price, reason, notes_history, source_order_id, source_order_item_id, source_order_number, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+          quantity, ordered_quantity, delivered_quantity, unit_price, reason, notes_history, source_order_id, source_order_item_id, source_order_number, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
       `);
 
       const insertAll = db.transaction((rows) => {
         for (const r of rows) {
+          const orderedQty = Number(r.quantity || 0);
           const receivedQty = Number(r.received_quantity || 0);
-          const shortfall = Math.max(0, Number(r.quantity || 0) - receivedQty);
+          const shortfall = Math.max(0, orderedQty - receivedQty);
           if (shortfall <= 0) continue;
           const packLabel = r.pack_size_value ? `${r.pack_size_value} ${r.pack_size_type || ''}`.trim() : '';
           const defaultReason = receivedQty > 0 ? 'Partial stock availability' : 'Out of stock';
           const reason = (r.plant_notes && String(r.plant_notes).trim()) || defaultReason;
           const initialNotes = JSON.stringify([{
-            text: `${reason}${receivedQty > 0 ? ` (Delivered ${receivedQty}/${r.quantity})` : ''}`,
+            text: `${reason}${receivedQty > 0 ? ` (Delivered ${receivedQty}/${orderedQty})` : ''}`,
             timestamp: new Date().toISOString(),
             author: 'System'
           }]);
@@ -237,6 +246,8 @@ module.exports = function (db) {
             r.product_name || 'Product',
             packLabel,
             shortfall,
+            orderedQty,
+            receivedQty,
             Number(r.unit_price || 0),
             reason,
             initialNotes,
@@ -940,21 +951,33 @@ module.exports = function (db) {
         });
 
         const pendingItems = db.prepare(`
-          SELECT * FROM customer_rolling_items
-          WHERE customer_id = ? AND status = 'pending'
-          ORDER BY created_at DESC, id DESC
+          SELECT cri.*,
+                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN cri.ordered_quantity ELSE COALESCE(oi.quantity, 0) END AS ordered_quantity,
+                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
+          FROM customer_rolling_items cri
+          LEFT JOIN order_items oi ON cri.source_order_item_id = oi.id
+          WHERE cri.customer_id = ? AND cri.status = 'pending'
+          ORDER BY cri.created_at DESC, cri.id DESC
         `).all(customerId).map(hydrate);
 
         const approvedItems = db.prepare(`
-          SELECT * FROM customer_rolling_items
-          WHERE customer_id = ? AND status = 'approved'
-          ORDER BY updated_at DESC, id DESC
+          SELECT cri.*,
+                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN cri.ordered_quantity ELSE COALESCE(oi.quantity, 0) END AS ordered_quantity,
+                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
+          FROM customer_rolling_items cri
+          LEFT JOIN order_items oi ON cri.source_order_item_id = oi.id
+          WHERE cri.customer_id = ? AND cri.status = 'approved'
+          ORDER BY cri.updated_at DESC, cri.id DESC
         `).all(customerId).map(hydrate);
 
         const historyItems = db.prepare(`
-          SELECT * FROM customer_rolling_items
-          WHERE customer_id = ? AND status IN ('completed', 'removed')
-          ORDER BY updated_at DESC, id DESC
+          SELECT cri.*,
+                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN cri.ordered_quantity ELSE COALESCE(oi.quantity, 0) END AS ordered_quantity,
+                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
+          FROM customer_rolling_items cri
+          LEFT JOIN order_items oi ON cri.source_order_item_id = oi.id
+          WHERE cri.customer_id = ? AND cri.status IN ('completed', 'removed')
+          ORDER BY cri.updated_at DESC, cri.id DESC
           LIMIT 40
         `).all(customerId).map(hydrate);
 

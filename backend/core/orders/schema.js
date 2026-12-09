@@ -86,6 +86,8 @@ const schema = `
     product_name TEXT NOT NULL,
     pack_label TEXT,
     quantity REAL NOT NULL DEFAULT 1,
+    ordered_quantity REAL DEFAULT 0,
+    delivered_quantity REAL DEFAULT 0,
     unit_price REAL DEFAULT 0,
     reason TEXT DEFAULT 'Out of stock',
     notes_history TEXT DEFAULT '[]',

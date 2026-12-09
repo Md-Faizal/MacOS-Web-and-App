@@ -2358,11 +2358,11 @@ class OrdersView {
       // 4. Footer Buttons
       const footer = this.createBaseElement('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' });
 
-      if (stage !== ORDER_CONSTANTS.STAGES.DELIVERY) {
-        const plantBtn = this.createBaseElement('button', { padding: '8px 16px', background: '#059669', color: '#fff', border: '2px solid #059669', borderRadius: '2px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', transition: 'all 0.2s' }, '📱 PLANT LINK');
-        plantBtn.onclick = () => this.showPlantLinkModal(order.id);
-        footer.appendChild(plantBtn);
+      const plantBtn = this.createBaseElement('button', { padding: '8px 16px', background: '#059669', color: '#fff', border: '2px solid #059669', borderRadius: '2px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', transition: 'all 0.2s' }, '📱 PLANT LINK');
+      plantBtn.onclick = () => this.showPlantLinkModal(order.id);
+      footer.appendChild(plantBtn);
 
+      if (stage !== ORDER_CONSTANTS.STAGES.DELIVERY) {
         const copyBtn = this.createBaseElement('button', { padding: '8px 16px', background: '#0066cc', color: '#fff', border: '2px solid #0066cc', borderRadius: '2px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', transition: 'all 0.2s' }, '📋 COPY ITEMS');
         copyBtn.onclick = () => {
           const contentLines = items.map((item, idx) => {
@@ -4936,9 +4936,15 @@ class OrdersView {
                 <div style="flex: 1; height: 100%; background: #dc2626; color: #ffffff; display: flex; align-items: center; justify-content: flex-end; padding-right: 14px;">${leftLabel}</div>
               </div>
               <div class="rolling-swipe-front" style="position: relative; z-index: 1; background: #ffffff; padding: 10px 12px; transition: transform 0.18s ease; cursor: grab;">
-                <div style="display: flex; justify-content: space-between; align-items: start; gap: 8px; margin-bottom: 4px;">
+                <div style="display: flex; justify-content: space-between; align-items: start; gap: 8px; margin-bottom: 4px; flex-wrap: wrap;">
                   <div style="font-size: 12px; font-weight: 800; color: #000000;">${Utils.escapeHtml(item.product_name)}${item.pack_label ? ` <span style="font-weight: 500; color: #52525b;">(${Utils.escapeHtml(item.pack_label)})</span>` : ''}</div>
-                  <div style="font-size: 11px; font-weight: 900; color: #000000; white-space: nowrap;">QTY: ${item.quantity}</div>
+                  <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end;">
+                    ${Number(item.ordered_quantity || 0) > 0 ? `
+                      <span style="font-size: 9px; font-weight: 700; color: #3f3f46; background: #f4f4f5; border: 1px solid #d4d4d8; padding: 1px 5px; border-radius: 2px;">ORD: ${Number(item.ordered_quantity)}</span>
+                      <span style="font-size: 9px; font-weight: 700; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; padding: 1px 5px; border-radius: 2px;">DEL: ${Number(item.delivered_quantity || 0)}</span>
+                    ` : ''}
+                    <span style="font-size: 10px; font-weight: 900; color: #ffffff; background: #000000; border: 1px solid #000000; padding: 1px 6px; border-radius: 2px; white-space: nowrap;">TO ORDER: ${item.quantity}</span>
+                  </div>
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
                   <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
