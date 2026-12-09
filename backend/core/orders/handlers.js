@@ -82,11 +82,12 @@ module.exports = function (db) {
 
       const insertAll = db.transaction((rows) => {
         for (const r of rows) {
-          const shortfall = Math.max(0, Number(r.quantity || 0) - Number(r.received_quantity || 0));
+          const receivedQty = Number(r.received_quantity || 0);
+          const shortfall = Math.max(0, Number(r.quantity || 0) - receivedQty);
           if (shortfall <= 0) continue;
           const packLabel = r.pack_size_value ? `${r.pack_size_value} ${r.pack_size_type || ''}`.trim() : '';
-          const reason = (r.plant_notes && String(r.plant_notes).trim())
-            || (r.plant_status === 'out_of_stock' ? 'Out of stock' : 'Not delivered');
+          const defaultReason = receivedQty > 0 ? 'Partial stock availability' : 'Out of stock';
+          const reason = (r.plant_notes && String(r.plant_notes).trim()) || defaultReason;
           insertStmt.run(
             r.customer_id,
             r.product_id || null,
