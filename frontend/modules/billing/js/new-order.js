@@ -443,7 +443,6 @@ class OrdersView {
     }
     content += `</div>`;
     content += `<div style="display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">`;
-    content += `<button onclick="window.currentOrdersView?.showPlantLinksDashboardModal()" style="padding: 8px 16px; background: #ffffff; color: #000000; border: 2px solid #000000; border-radius: 2px; cursor: pointer; font-size: 11px; font-weight: 700; transition: all 0.2s;">📱 ALL PLANT LINKS</button>`;
     content += `<button onclick="window.currentOrdersView?.showPlantLinkModal(null, [${orders.map(o => o.id).join(',')}])" style="padding: 8px 16px; background: #059669; color: #ffffff; border: 2px solid #059669; border-radius: 2px; cursor: pointer; font-size: 11px; font-weight: 700; transition: all 0.2s;">📱 COMBINE & SHARE PLANT LINK</button>`;
     content += `<button onclick="navigator.clipboard.writeText('${escapedItems}').then(() => window.showNotification ? window.showNotification('Items copied to clipboard!', 'success', { app: 'Billing', title: 'Orders' }) : null).catch(() => window.showNotification ? window.showNotification('Failed to copy items', 'error', { app: 'Billing', title: 'Orders' }) : null)" style="padding: 8px 16px; background: #0066cc; color: #ffffff; border: 2px solid #0066cc; border-radius: 2px; cursor: pointer; font-size: 11px; font-weight: 700; transition: all 0.2s;">📋 COPY ITEMS</button>`;
     content += `<button onclick="document.getElementById('orderModal').remove(); void 0;" style="padding: 8px 16px; background: #ffffff; color: #000000; border: 2px solid #000000; border-radius: 2px; cursor: pointer; font-size: 11px; font-weight: 700; transition: all 0.2s;">CLOSE</button>`;
@@ -909,6 +908,7 @@ class OrdersView {
             <button id="ordersStage3Btn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">STAGE 3</button>
             <div class="orders-spacer-inline" style="flex: 1;"></div>
             <button id="customerRollingListBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">📋 ROLLING LIST</button>
+            <button id="plantLinksDashboardBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">📱 ALL PLANT LINKS</button>
             <button id="multiOrderViewBtn" class="orders-view-selected-btn" style="font-size: 11px; padding: 6px 10px; background: #000000; color: #ffffff; border: 2px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 700; display: none;"><span class="orders-btn-desktop-text">◆ VIEW SELECTED</span><span class="orders-btn-mobile-text" style="display: none;">◆ VIEW</span></button>
             <button id="newOrderBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #000000; color: #ffffff; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">+ NEW ORDER</button>
           </div>
@@ -1041,6 +1041,11 @@ class OrdersView {
     // Setup event listeners
     this.setupStageFilterButtons();
     this.updateStageButtonStates();
+
+    const plantDashBtn = document.getElementById('plantLinksDashboardBtn');
+    if (plantDashBtn) {
+      plantDashBtn.onclick = () => this.showPlantLinksDashboardModal();
+    }
 
     await this.loadRollingListCounts();
 
@@ -1672,6 +1677,7 @@ class OrdersView {
           <button id="ordersStage3Btn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">STAGE 3</button>
           <div class="orders-spacer-inline" style="flex: 1;"></div>
           <button id="customerRollingListBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">📋 ROLLING LIST</button>
+          <button id="plantLinksDashboardBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">📱 ALL PLANT LINKS</button>
           <button id="multiOrderViewBtn" class="orders-view-selected-btn" style="font-size: 11px; padding: 6px 10px; background: #000000; color: #ffffff; border: 2px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 700; display: none;"><span class="orders-btn-desktop-text">◆ VIEW SELECTED</span><span class="orders-btn-mobile-text" style="display: none;">◆ VIEW</span></button>
           <button id="newOrderBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #000000; color: #ffffff; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">+ NEW ORDER</button>
         </div>
@@ -1744,6 +1750,11 @@ class OrdersView {
       const rollingBtn = document.getElementById('customerRollingListBtn');
       if (rollingBtn) {
         rollingBtn.onclick = () => this.openCustomerRollingListModal(customerId, customerName);
+      }
+
+      const plantDashBtn = document.getElementById('plantLinksDashboardBtn');
+      if (plantDashBtn) {
+        plantDashBtn.onclick = () => this.showPlantLinksDashboardModal();
       }
 
       // Setup multi-select view button event
@@ -1953,25 +1964,61 @@ class OrdersView {
         orderNumber = this.generateOrderNumber(tempOrder, orderDate);
       }
 
-      const initialItems = Array.isArray(prefillItems)
-        ? prefillItems.map(item => {
-            const qty = Number(item.quantity || item.qty || 1);
-            const price = Number(item.unit_price || item.price || 0);
-            return {
-              product_id: item.product_id || null,
-              variant_id: item.variant_id || null,
-              product_name: item.product_name || 'Product',
-              pack_size_value: item.pack_size_value || '',
-              pack_size_type: item.pack_size_type || '',
-              pack: item.pack_label || item.pack || '',
-              qty,
-              quantity: qty,
-              unit_price: price,
-              price,
-              line_total: qty * price
-            };
-          })
-        : [];
+      let approvedRollingItems = [];
+      try {
+        const rollingRes = await fetch(`/api/billing/orders/rolling-list/${customerId}`);
+        if (rollingRes.ok) {
+          const rollingData = await rollingRes.json();
+          if (Array.isArray(rollingData?.approved)) {
+            approvedRollingItems = rollingData.approved;
+          }
+        }
+      } catch (err) {
+        log.warn('Unable to auto-load approved rolling items:', err);
+      }
+
+      const mergedMap = new Map();
+      const addMerged = (item, fromRolling = false) => {
+        if (!item) return;
+        const key = item.id && fromRolling
+          ? `rolling:${item.id}`
+          : `prod:${item.product_id || ''}|${item.variant_id || ''}|${String(item.product_name || '').trim().toLowerCase()}`;
+        if (mergedMap.has(key)) return;
+        const matchedProd = (this.products || []).find(p =>
+          (item.product_id && String(p.id) === String(item.product_id)) ||
+          (item.product_name && String(p.name || '').trim().toLowerCase() === String(item.product_name).trim().toLowerCase())
+        );
+        const qty = Number(item.quantity || item.qty || 1);
+        const price = Number(item.unit_price || item.price || matchedProd?.price || 0);
+        mergedMap.set(key, {
+          product_id: item.product_id || matchedProd?.id || null,
+          variant_id: item.variant_id || null,
+          product_name: item.product_name || matchedProd?.name || 'Product',
+          pack_size_value: item.pack_size_value || matchedProd?.pack_size_value || '',
+          pack_size_type: item.pack_size_type || matchedProd?.pack_size_type || '',
+          pack: item.pack_label || item.pack || '',
+          qty,
+          quantity: qty,
+          unit_price: price,
+          price,
+          line_total: qty * price,
+          from_rolling_list: fromRolling || Boolean(item.from_rolling_list),
+          rolling_item_id: fromRolling ? item.id : (item.rolling_item_id || null),
+          rolling_source_order: item.source_order_number || item.rolling_source_order || ''
+        });
+      };
+
+      (Array.isArray(prefillItems) ? prefillItems : []).forEach(it => addMerged(it, false));
+      approvedRollingItems.forEach(it => addMerged(it, true));
+      const initialItems = Array.from(mergedMap.values());
+
+      if (approvedRollingItems.length > 0 && window.showNotification) {
+        window.showNotification(
+          `📋 Auto-populated ${approvedRollingItems.length} approved rolling item${approvedRollingItems.length === 1 ? '' : 's'}`,
+          'info',
+          { app: 'Billing', title: 'Rolling List' }
+        );
+      }
 
       this.currentOrderData = {
         id: orderId,
@@ -2310,10 +2357,6 @@ class OrdersView {
 
       // 4. Footer Buttons
       const footer = this.createBaseElement('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' });
-
-      const allPlantLinksBtn = this.createBaseElement('button', { padding: '8px 16px', background: '#fff', color: '#000', border: '2px solid #000', borderRadius: '2px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', transition: 'all 0.2s' }, '📱 ALL PLANT LINKS');
-      allPlantLinksBtn.onclick = () => this.showPlantLinksDashboardModal();
-      footer.appendChild(allPlantLinksBtn);
 
       if (stage !== ORDER_CONSTANTS.STAGES.DELIVERY) {
         const plantBtn = this.createBaseElement('button', { padding: '8px 16px', background: '#059669', color: '#fff', border: '2px solid #059669', borderRadius: '2px', cursor: 'pointer', fontSize: '11px', fontWeight: '700', transition: 'all 0.2s' }, '📱 PLANT LINK');
@@ -4730,31 +4773,32 @@ class OrdersView {
       modal.style.cssText = 'position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 2147483640; display: flex; align-items: center; justify-content: center; padding: 16px;';
 
       modal.innerHTML = `
-        <div style="width: 100%; max-width: 560px; max-height: 88vh; background: #ffffff; border: 2px solid #000000; border-radius: 4px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 48px rgba(0,0,0,0.35); font-family: 'Courier New', monospace;">
+        <div style="width: 100%; max-width: 620px; max-height: 90vh; background: #ffffff; border: 2px solid #000000; border-radius: 4px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 48px rgba(0,0,0,0.35); font-family: 'Courier New', monospace;">
           <div style="padding: 16px 20px; background: #000000; color: #ffffff; display: flex; justify-content: space-between; align-items: start; gap: 12px;">
             <div>
               <h2 style="margin: 0 0 4px 0; font-size: 16px; font-weight: 900; letter-spacing: 0.4px;">📋 ROLLING LIST — ${Utils.escapeHtml(customerName || 'Customer')}</h2>
-              <div id="rollingSwipeHint" style="font-size: 10px; color: #d4d4d8;">← SWIPE LEFT TO REMOVE · SWIPE RIGHT TO ADD TO ORDER →</div>
+              <div id="rollingSwipeHint" style="font-size: 10px; color: #d4d4d8;">← SWIPE LEFT TO REJECT · SWIPE RIGHT TO APPROVE → · DBL-CLICK ORDER # TO OPEN</div>
             </div>
             <button type="button" id="closeRollingModalX" style="background: none; border: none; color: #ffffff; font-size: 20px; cursor: pointer; line-height: 1;">&times;</button>
           </div>
 
           <div style="padding: 12px 16px; background: #f4f4f5; border-bottom: 1px solid #d4d4d8;">
-            <div style="font-size: 10px; font-weight: 800; color: #18181b; margin-bottom: 6px; text-transform: uppercase;">+ Add Product to Rolling List</div>
+            <div style="font-size: 10px; font-weight: 800; color: #18181b; margin-bottom: 6px; text-transform: uppercase;">+ Add Product to Approved Rolling List</div>
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
               <input id="rollingAddProductInput" list="rollingProductsDatalist" placeholder="Product name..." style="flex: 2; min-width: 150px; padding: 6px 8px; font-size: 11px; border: 1px solid #000000; border-radius: 2px; font-family: 'Courier New', monospace;" />
               <datalist id="rollingProductsDatalist">
                 ${(this.products || []).map(p => `<option value="${Utils.escapeHtml(p.name || '')}"></option>`).join('')}
               </datalist>
               <input id="rollingAddQtyInput" type="number" min="1" step="1" value="1" placeholder="Qty" style="width: 64px; padding: 6px 8px; font-size: 11px; border: 1px solid #000000; border-radius: 2px; font-family: 'Courier New', monospace;" />
-              <input id="rollingAddReasonInput" value="Out of stock" placeholder="Reason (e.g. Out of stock)" style="flex: 1.2; min-width: 120px; padding: 6px 8px; font-size: 11px; border: 1px solid #000000; border-radius: 2px; font-family: 'Courier New', monospace;" />
+              <input id="rollingAddReasonInput" value="Out of stock" placeholder="Reason note..." style="flex: 1.2; min-width: 120px; padding: 6px 8px; font-size: 11px; border: 1px solid #000000; border-radius: 2px; font-family: 'Courier New', monospace;" />
               <button type="button" id="rollingAddSubmitBtn" style="padding: 6px 12px; font-size: 11px; font-weight: 800; background: #000000; color: #ffffff; border: 1px solid #000000; border-radius: 2px; cursor: pointer;">+ ADD</button>
             </div>
           </div>
 
           <div style="display: flex; border-bottom: 2px solid #000000; background: #fafafa;">
-            <button type="button" id="rollingTabPending" style="flex: 1; padding: 8px 12px; font-size: 11px; font-weight: 800; border: none; background: #000000; color: #ffffff; cursor: pointer; font-family: 'Courier New', monospace;">PENDING (0)</button>
-            <button type="button" id="rollingTabHistory" style="flex: 1; padding: 8px 12px; font-size: 11px; font-weight: 800; border: none; background: #f4f4f5; color: #3f3f46; cursor: pointer; font-family: 'Courier New', monospace;">FINISHED / REMOVED (0)</button>
+            <button type="button" id="rollingTabPending" style="flex: 1; padding: 8px 10px; font-size: 10px; font-weight: 800; border: none; background: #000000; color: #ffffff; cursor: pointer; font-family: 'Courier New', monospace;">NEEDS REVIEW (0)</button>
+            <button type="button" id="rollingTabApproved" style="flex: 1; padding: 8px 10px; font-size: 10px; font-weight: 800; border: none; background: #f4f4f5; color: #3f3f46; cursor: pointer; font-family: 'Courier New', monospace;">APPROVED (0)</button>
+            <button type="button" id="rollingTabHistory" style="flex: 1; padding: 8px 10px; font-size: 10px; font-weight: 800; border: none; background: #f4f4f5; color: #3f3f46; cursor: pointer; font-family: 'Courier New', monospace;">HISTORY (0)</button>
           </div>
 
           <div id="rollingListBody" style="flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; background: #ffffff;">
@@ -4762,7 +4806,7 @@ class OrdersView {
           </div>
 
           <div style="padding: 12px 16px; border-top: 2px solid #000000; background: #f4f4f5; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <button type="button" id="rollingCreateOrderBtn" style="padding: 8px 14px; font-size: 11px; font-weight: 800; background: #16a34a; color: #ffffff; border: 2px solid #15803d; border-radius: 2px; cursor: pointer; display: none;">🛒 CREATE NEW ORDER (0)</button>
+            <button type="button" id="rollingCreateOrderBtn" style="padding: 8px 14px; font-size: 11px; font-weight: 800; background: #16a34a; color: #ffffff; border: 2px solid #15803d; border-radius: 2px; cursor: pointer; display: none;">🛒 CREATE ORDER WITH APPROVED (0)</button>
             <div style="flex: 1;"></div>
             <button type="button" id="closeRollingModalBtn" style="padding: 8px 16px; font-size: 11px; font-weight: 800; background: #ffffff; color: #000000; border: 2px solid #000000; border-radius: 2px; cursor: pointer;">CLOSE</button>
           </div>
@@ -4773,8 +4817,16 @@ class OrdersView {
 
       let activeTab = 'pending';
       let pendingItems = [];
+      let approvedItems = [];
       let historyItems = [];
       if (!this.rollingOrderQueue[customerId]) this.rollingOrderQueue[customerId] = [];
+
+      const formatNoteTimestamp = (iso) => {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return String(iso);
+        return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+      };
 
       const closeModal = () => modal.remove();
       modal.querySelector('#closeRollingModalX').onclick = closeModal;
@@ -4782,58 +4834,100 @@ class OrdersView {
       modal.onclick = (e) => { if (e.target === modal) closeModal(); };
 
       const updateFooterCta = () => {
-        const queue = this.rollingOrderQueue[customerId] || [];
         const cta = modal.querySelector('#rollingCreateOrderBtn');
         if (!cta) return;
-        if (queue.length > 0) {
+        const count = approvedItems.length;
+        if (count > 0) {
           cta.style.display = '';
-          cta.textContent = `🛒 CREATE NEW ORDER (${queue.length})`;
+          cta.textContent = `🛒 CREATE ORDER WITH APPROVED (${count})`;
         } else {
           cta.style.display = 'none';
         }
       };
 
       modal.querySelector('#rollingCreateOrderBtn').onclick = () => {
-        const queued = [...(this.rollingOrderQueue[customerId] || [])];
-        this.rollingOrderQueue[customerId] = [];
         closeModal();
-        this.createNewOrder(customerId, customerName, queued);
+        this.createNewOrder(customerId, customerName, approvedItems);
       };
 
       const renderList = () => {
         const tabPending = modal.querySelector('#rollingTabPending');
+        const tabApproved = modal.querySelector('#rollingTabApproved');
         const tabHistory = modal.querySelector('#rollingTabHistory');
         const hintEl = modal.querySelector('#rollingSwipeHint');
         const body = modal.querySelector('#rollingListBody');
 
-        tabPending.textContent = `PENDING (${pendingItems.length})`;
-        tabHistory.textContent = `FINISHED / REMOVED (${historyItems.length})`;
+        tabPending.textContent = `NEEDS REVIEW (${pendingItems.length})`;
+        tabApproved.textContent = `APPROVED (${approvedItems.length})`;
+        tabHistory.textContent = `HISTORY (${historyItems.length})`;
+
+        [tabPending, tabApproved, tabHistory].forEach(t => {
+          t.style.background = '#f4f4f5';
+          t.style.color = '#3f3f46';
+        });
+
         if (activeTab === 'pending') {
           tabPending.style.background = '#000000'; tabPending.style.color = '#ffffff';
-          tabHistory.style.background = '#f4f4f5'; tabHistory.style.color = '#3f3f46';
-          hintEl.textContent = '← SWIPE LEFT TO REMOVE · SWIPE RIGHT TO ADD TO ORDER →';
+          hintEl.textContent = '← SWIPE LEFT TO REJECT · SWIPE RIGHT TO APPROVE → · DBL-CLICK ORDER # TO OPEN';
+        } else if (activeTab === 'approved') {
+          tabApproved.style.background = '#16a34a'; tabApproved.style.color = '#ffffff';
+          hintEl.textContent = 'AUTO-POPULATES IN NEXT ORDER · ← SWIPE LEFT TO REMOVE · SWIPE RIGHT TO ORDER →';
         } else {
           tabHistory.style.background = '#000000'; tabHistory.style.color = '#ffffff';
-          tabPending.style.background = '#f4f4f5'; tabPending.style.color = '#3f3f46';
-          hintEl.textContent = '← SWIPE LEFT TO DELETE · SWIPE RIGHT TO RE-ADD TO LIST →';
+          hintEl.textContent = '← SWIPE LEFT TO DELETE · SWIPE RIGHT TO RESTORE TO APPROVED →';
         }
 
-        const list = activeTab === 'pending' ? pendingItems : historyItems;
+        const list = activeTab === 'pending' ? pendingItems : (activeTab === 'approved' ? approvedItems : historyItems);
         if (!list.length) {
-          body.innerHTML = `<div style="padding: 28px 16px; text-align: center; color: #71717a; font-size: 11px; border: 1px dashed #d4d4d8; border-radius: 2px;">${activeTab === 'pending' ? 'No undelivered or rolling products for this customer.' : 'No finished or removed items yet.'}</div>`;
+          const emptyMsg = activeTab === 'pending'
+            ? 'No new undelivered items awaiting review.'
+            : (activeTab === 'approved'
+              ? 'No approved rolling items. Approve items from Needs Review or add one above.'
+              : 'No finished or rejected items yet.');
+          body.innerHTML = `<div style="padding: 28px 16px; text-align: center; color: #71717a; font-size: 11px; border: 1px dashed #d4d4d8; border-radius: 2px;">${emptyMsg}</div>`;
           updateFooterCta();
           return;
         }
 
         body.innerHTML = list.map(item => {
-          const rightLabel = activeTab === 'pending' ? '✓ ADD TO ORDER' : '↺ RE-ADD TO LIST';
-          const leftLabel = activeTab === 'pending' ? '✕ REMOVE' : '✕ DELETE';
+          const rightLabel = activeTab === 'pending'
+            ? '✓ APPROVE'
+            : (activeTab === 'approved' ? '🛒 ORDER NOW' : '↺ RESTORE');
+          const leftLabel = activeTab === 'pending'
+            ? '✕ REJECT'
+            : (activeTab === 'approved' ? '✕ REMOVE' : '✕ DELETE');
+
           const sourceBadge = item.source_order_number
-            ? `<span style="font-size: 9px; padding: 1px 4px; background: #e4e4e7; color: #27272a; border-radius: 2px;">From #${Utils.escapeHtml(item.source_order_number)}</span>`
+            ? `<span class="rolling-source-order-link" data-order-id="${item.source_order_id || ''}" data-order-number="${Utils.escapeHtml(item.source_order_number)}" title="Double-click to open order #${Utils.escapeHtml(item.source_order_number)}" style="font-size: 9px; padding: 1px 5px; background: #e4e4e7; color: #18181b; border: 1px solid #a1a1aa; border-radius: 2px; cursor: pointer; font-weight: 700; text-decoration: underline dotted;">From #${Utils.escapeHtml(item.source_order_number)}</span>`
             : '<span style="font-size: 9px; padding: 1px 4px; background: #dbeafe; color: #1e40af; border-radius: 2px;">Manual</span>';
-          const statusTag = activeTab === 'history'
-            ? `<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: ${item.status === 'completed' ? '#dcfce7' : '#fee2e2'}; color: ${item.status === 'completed' ? '#15803d' : '#b91c1c'};">${item.status === 'completed' ? 'ADDED TO ORDER' : 'REMOVED'}</span>`
-            : '';
+
+          const statusTag = activeTab === 'approved'
+            ? '<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e;">AUTO-NEXT ORDER</span>'
+            : (activeTab === 'history'
+              ? `<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: ${item.status === 'completed' ? '#dcfce7' : '#fee2e2'}; color: ${item.status === 'completed' ? '#15803d' : '#b91c1c'};">${item.status === 'completed' ? 'FULFILLED' : 'REJECTED'}</span>`
+              : '');
+
+          const notes = Array.isArray(item.notes_history) && item.notes_history.length > 0
+            ? item.notes_history
+            : (item.reason ? [{ text: item.reason, timestamp: item.updated_at || item.created_at, author: '' }] : []);
+
+          const notesHtml = notes.length > 0 ? `
+            <div style="margin-top: 6px; padding: 5px 7px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 2px; display: flex; flex-direction: column; gap: 3px;">
+              ${notes.map(n => `
+                <div style="font-size: 9px; color: #27272a; line-height: 1.35;">
+                  <span style="color: #71717a; font-weight: 700;">[${Utils.escapeHtml(formatNoteTimestamp(n.timestamp))}]</span>
+                  <span>${Utils.escapeHtml(n.text)}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : '';
+
+          const noteInputHtml = activeTab !== 'history' ? `
+            <div class="rolling-note-form" style="margin-top: 6px; display: flex; gap: 4px;">
+              <input type="text" class="rolling-note-input" data-item-id="${item.id}" placeholder="Add timestamped note..." style="flex: 1; padding: 4px 6px; font-size: 10px; border: 1px solid #d4d4d8; border-radius: 2px; font-family: 'Courier New', monospace;" />
+              <button type="button" class="rolling-note-save-btn" data-item-id="${item.id}" style="padding: 4px 8px; font-size: 9px; font-weight: 800; background: #18181b; color: #ffffff; border: 1px solid #18181b; border-radius: 2px; cursor: pointer;">+ NOTE</button>
+            </div>
+          ` : '';
 
           return `
             <div class="rolling-swipe-card" data-item-id="${item.id}" style="position: relative; overflow: hidden; border: 1px solid #27272a; border-radius: 3px; background: #ffffff; user-select: none; touch-action: pan-y;">
@@ -4848,15 +4942,16 @@ class OrdersView {
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
                   <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                    <span style="font-size: 10px; color: #b45309; background: #fef3c7; border: 1px solid #f59e0b; padding: 1px 5px; border-radius: 2px;">${Utils.escapeHtml(item.reason || 'Out of stock')}</span>
                     ${sourceBadge}
                     ${statusTag}
                   </div>
                   <div style="display: flex; gap: 4px;">
-                    <button type="button" class="rolling-btn-left" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #fee2e2; color: #b91c1c; border: 1px solid #ef4444; border-radius: 2px; cursor: pointer; font-weight: 700;">← ${activeTab === 'pending' ? 'Remove' : 'Delete'}</button>
-                    <button type="button" class="rolling-btn-right" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e; border-radius: 2px; cursor: pointer; font-weight: 700;">${activeTab === 'pending' ? 'Add →' : 'Re-add →'}</button>
+                    <button type="button" class="rolling-btn-left" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #fee2e2; color: #b91c1c; border: 1px solid #ef4444; border-radius: 2px; cursor: pointer; font-weight: 700;">← ${activeTab === 'pending' ? 'Reject' : (activeTab === 'approved' ? 'Remove' : 'Delete')}</button>
+                    <button type="button" class="rolling-btn-right" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e; border-radius: 2px; cursor: pointer; font-weight: 700;">${activeTab === 'pending' ? 'Approve →' : (activeTab === 'approved' ? 'Order →' : 'Restore →')}</button>
                   </div>
                 </div>
+                ${notesHtml}
+                ${noteInputHtml}
               </div>
             </div>
           `;
@@ -4864,22 +4959,25 @@ class OrdersView {
 
         const handleSwipeRight = async (item) => {
           if (activeTab === 'pending') {
-            this.rollingOrderQueue[customerId] = [...(this.rollingOrderQueue[customerId] || []), item];
             await fetch(`/api/billing/orders/rolling-list/${item.id}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: 'completed' })
+              body: JSON.stringify({ status: 'approved' })
             });
-            if (window.showNotification) window.showNotification(`Added ${item.product_name} to new order queue`, 'success', { app: 'Billing', title: 'Rolling List' });
+            if (window.showNotification) window.showNotification(`Approved ${item.product_name} — will auto-populate in next order`, 'success', { app: 'Billing', title: 'Rolling List' });
+            await fetchAndRender();
+          } else if (activeTab === 'approved') {
+            closeModal();
+            this.createNewOrder(customerId, customerName, [item]);
           } else {
             await fetch(`/api/billing/orders/rolling-list/${item.id}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: 'pending' })
+              body: JSON.stringify({ status: 'approved' })
             });
-            if (window.showNotification) window.showNotification(`Re-added ${item.product_name} to rolling list`, 'info', { app: 'Billing', title: 'Rolling List' });
+            if (window.showNotification) window.showNotification(`Restored ${item.product_name} to Approved list`, 'info', { app: 'Billing', title: 'Rolling List' });
+            await fetchAndRender();
           }
-          await fetchAndRender();
         };
 
         const handleSwipeLeft = async (item) => {
@@ -4887,6 +4985,51 @@ class OrdersView {
           if (window.showNotification) window.showNotification(`Removed ${item.product_name} from rolling list`, 'info', { app: 'Billing', title: 'Rolling List' });
           await fetchAndRender();
         };
+
+        body.querySelectorAll('.rolling-source-order-link').forEach(link => {
+          link.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            const oid = link.dataset.orderId;
+            const onum = link.dataset.orderNumber;
+            const target = (this.orders || []).find(o =>
+              (oid && String(o.id) === String(oid)) ||
+              (onum && String(o.order_number || '').toLowerCase() === String(onum).toLowerCase())
+            );
+            const resolvedId = target?.id || oid;
+            if (resolvedId) {
+              closeModal();
+              this.viewOrder(resolvedId);
+            }
+          });
+        });
+
+        body.querySelectorAll('.rolling-note-save-btn').forEach(btn => {
+          btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const itemId = btn.dataset.itemId;
+            const input = body.querySelector(`.rolling-note-input[data-item-id="${itemId}"]`);
+            const text = input?.value?.trim();
+            if (!text) return;
+            const res = await fetch(`/api/billing/orders/rolling-list/${itemId}/notes`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text })
+            });
+            if (res.ok) {
+              await fetchAndRender();
+            }
+          });
+        });
+
+        body.querySelectorAll('.rolling-note-input').forEach(inp => {
+          inp.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              const itemId = inp.dataset.itemId;
+              body.querySelector(`.rolling-note-save-btn[data-item-id="${itemId}"]`)?.click();
+            }
+          });
+        });
 
         body.querySelectorAll('.rolling-swipe-card').forEach(card => {
           const id = card.dataset.itemId;
@@ -4910,7 +5053,7 @@ class OrdersView {
           let isHorizontal = null;
 
           const onPointerDown = (e) => {
-            if (e.target.closest('button')) return;
+            if (e.target.closest('button, input, select, .rolling-source-order-link')) return;
             startX = e.clientX;
             startY = e.clientY;
             currentDx = 0;
@@ -4963,8 +5106,9 @@ class OrdersView {
           if (!res.ok) throw new Error('Failed to load rolling list');
           const data = await res.json();
           pendingItems = Array.isArray(data.items) ? data.items : [];
+          approvedItems = Array.isArray(data.approved) ? data.approved : [];
           historyItems = Array.isArray(data.history) ? data.history : [];
-          this.rollingListCounts[customerId] = pendingItems.length;
+          this.rollingListCounts[customerId] = pendingItems.length + approvedItems.length;
           await this.loadRollingListCounts();
           renderList();
         } catch (err) {
@@ -4973,6 +5117,7 @@ class OrdersView {
       };
 
       modal.querySelector('#rollingTabPending').onclick = () => { activeTab = 'pending'; renderList(); };
+      modal.querySelector('#rollingTabApproved').onclick = () => { activeTab = 'approved'; renderList(); };
       modal.querySelector('#rollingTabHistory').onclick = () => { activeTab = 'history'; renderList(); };
 
       modal.querySelector('#rollingAddSubmitBtn').onclick = async () => {
@@ -4992,13 +5137,14 @@ class OrdersView {
             product_name: productName,
             quantity: Number(qtyInput.value) || 1,
             unit_price: Number(matchedProduct?.price || 0),
-            reason: reasonInput.value.trim() || 'Out of stock'
+            reason: reasonInput.value.trim() || 'Out of stock',
+            status: 'approved'
           })
         });
         if (res.ok) {
           nameInput.value = '';
           qtyInput.value = '1';
-          activeTab = 'pending';
+          activeTab = 'approved';
           await fetchAndRender();
         }
       };
@@ -5032,7 +5178,7 @@ class OrdersView {
         position: fixed; top: 0; left: 0; right: 0; bottom: 0;
         background: rgba(0,0,0,0.65); backdrop-filter: blur(8px);
         display: flex; align-items: center; justify-content: center;
-        z-index: 9999; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+        z-index: 2147483646; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
       `;
 
       const activeManifestOptions = activeManifests.map(m => 
@@ -5206,7 +5352,7 @@ class OrdersView {
         position: fixed; top: 0; left: 0; right: 0; bottom: 0;
         background: rgba(0,0,0,0.65); backdrop-filter: blur(8px);
         display: flex; align-items: center; justify-content: center;
-        z-index: 9999; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+        z-index: 2147483646; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
       `;
 
       modal.innerHTML = `

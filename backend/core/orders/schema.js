@@ -88,6 +88,7 @@ const schema = `
     quantity REAL NOT NULL DEFAULT 1,
     unit_price REAL DEFAULT 0,
     reason TEXT DEFAULT 'Out of stock',
+    notes_history TEXT DEFAULT '[]',
     source_order_id INTEGER,
     source_order_item_id INTEGER,
     source_order_number TEXT,

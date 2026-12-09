@@ -15,6 +15,7 @@ module.exports = function(router, handlers) {
   router.get('/rolling-list/counts', handlers.getRollingListCounts);
   router.get('/rolling-list/:customerId', handlers.getCustomerRollingList);
   router.post('/rolling-list', handlers.addRollingListItem);
+  router.post('/rolling-list/:itemId/notes', handlers.addRollingListNote);
   router.patch('/rolling-list/:itemId', handlers.updateRollingListItem);
   router.delete('/rolling-list/:itemId', handlers.deleteRollingListItem);
 

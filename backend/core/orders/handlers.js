@@ -20,6 +20,7 @@ module.exports = function (db) {
         quantity REAL NOT NULL DEFAULT 1,
         unit_price REAL DEFAULT 0,
         reason TEXT DEFAULT 'Out of stock',
+        notes_history TEXT DEFAULT '[]',
         source_order_id INTEGER,
         source_order_item_id INTEGER,
         source_order_number TEXT,
@@ -31,9 +32,136 @@ module.exports = function (db) {
       CREATE INDEX IF NOT EXISTS idx_rolling_customer_status ON customer_rolling_items(customer_id, status);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_rolling_source_item ON customer_rolling_items(source_order_item_id) WHERE source_order_item_id IS NOT NULL;
     `);
+    try {
+      db.exec(`ALTER TABLE customer_rolling_items ADD COLUMN notes_history TEXT DEFAULT '[]'`);
+    } catch (_) {}
   } catch (err) {
     console.warn('[Orders] Could not ensure customer_rolling_items table:', err.message);
   }
+
+  const parseNotesHistory = (raw) => {
+    if (Array.isArray(raw)) return raw;
+    if (!raw || typeof raw !== 'string') return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  };
+
+  const appendNoteToRow = (itemId, text, author = 'User') => {
+    const row = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(itemId);
+    if (!row) return null;
+    const notes = parseNotesHistory(row.notes_history);
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return row;
+    notes.push({
+      text: trimmed,
+      timestamp: new Date().toISOString(),
+      author
+    });
+    db.prepare(`
+      UPDATE customer_rolling_items
+      SET notes_history = ?, reason = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(JSON.stringify(notes), trimmed, itemId);
+    return db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(itemId);
+  };
+
+  const reconcileApprovedRollingItemsForOrder = (fullOrder) => {
+    try {
+      if (!fullOrder || !fullOrder.customer_id) return;
+      const isFinal = fullOrder.current_stage === 'stage3' || fullOrder.status === 'complete';
+      if (!isFinal) return;
+
+      const approvedItems = db.prepare(`
+        SELECT * FROM customer_rolling_items
+        WHERE customer_id = ? AND status = 'approved'
+      `).all(fullOrder.customer_id);
+      if (!approvedItems.length) return;
+
+      const orderItems = Array.isArray(fullOrder.items) ? fullOrder.items : [];
+      const reconciledOrderItemIds = new Set();
+
+      for (const rItem of approvedItems) {
+        const matching = orderItems.filter(oi => {
+          if (rItem.product_id && oi.product_id && String(oi.product_id) === String(rItem.product_id)) {
+            if (rItem.variant_id && oi.variant_id) {
+              return String(oi.variant_id) === String(rItem.variant_id);
+            }
+            return true;
+          }
+          if (rItem.product_name && oi.product_name) {
+            return String(oi.product_name).trim().toLowerCase() === String(rItem.product_name).trim().toLowerCase();
+          }
+          return false;
+        });
+
+        if (!matching.length) continue;
+
+        let deliveredQty = 0;
+        matching.forEach(oi => {
+          reconciledOrderItemIds.add(oi.id);
+          deliveredQty += Number(oi.received_quantity || 0);
+        });
+
+        if (deliveredQty <= 0) continue;
+
+        const currentQty = Number(rItem.quantity || 0);
+        const notes = parseNotesHistory(rItem.notes_history);
+        const orderLabel = fullOrder.order_number || `ORD-${fullOrder.id}`;
+
+        if (deliveredQty >= currentQty) {
+          notes.push({
+            text: `Fulfilled (${deliveredQty}) in #${orderLabel}`,
+            timestamp: new Date().toISOString(),
+            author: 'System'
+          });
+          db.prepare(`
+            UPDATE customer_rolling_items
+            SET status = 'completed', notes_history = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `).run(JSON.stringify(notes), rItem.id);
+        } else {
+          const remaining = Math.max(0, currentQty - deliveredQty);
+          notes.push({
+            text: `Partially fulfilled (${deliveredQty}/${currentQty}) in #${orderLabel}; ${remaining} remaining`,
+            timestamp: new Date().toISOString(),
+            author: 'System'
+          });
+          db.prepare(`
+            UPDATE customer_rolling_items
+            SET quantity = ?, notes_history = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `).run(remaining, JSON.stringify(notes), rItem.id);
+        }
+      }
+
+      // Mark any newly-shortfalled order_item that was already covered by an approved rolling item
+      // by ensuring syncUndeliveredOrderItems doesn't create a duplicate pending review entry for it.
+      if (reconciledOrderItemIds.size > 0) {
+        for (const oiId of reconciledOrderItemIds) {
+          const existingRef = db.prepare('SELECT id FROM customer_rolling_items WHERE source_order_item_id = ?').get(oiId);
+          if (!existingRef) {
+            // Keep existing approved item; no duplicate pending row needed
+            const oi = orderItems.find(x => x.id === oiId);
+            if (oi) {
+              const matchingApproved = approvedItems.find(r =>
+                (r.product_id && oi.product_id && String(r.product_id) === String(oi.product_id)) ||
+                (r.product_name && oi.product_name && String(r.product_name).trim().toLowerCase() === String(oi.product_name).trim().toLowerCase())
+              );
+              if (matchingApproved && !matchingApproved.source_order_item_id) {
+                db.prepare('UPDATE customer_rolling_items SET source_order_item_id = ? WHERE id = ?').run(oiId, matchingApproved.id);
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[Orders] reconcileApprovedRollingItemsForOrder error:', err);
+    }
+  };
 
   const syncUndeliveredOrderItems = (customerId = null) => {
     try {
@@ -63,6 +191,15 @@ module.exports = function (db) {
           AND NOT EXISTS (
             SELECT 1 FROM customer_rolling_items cri WHERE cri.source_order_item_id = oi.id
           )
+          AND NOT EXISTS (
+            SELECT 1 FROM customer_rolling_items cri_app
+            WHERE cri_app.customer_id = o.customer_id
+              AND cri_app.status = 'approved'
+              AND (
+                (cri_app.product_id IS NOT NULL AND oi.product_id IS NOT NULL AND cri_app.product_id = oi.product_id AND (cri_app.variant_id IS NULL OR oi.variant_id IS NULL OR cri_app.variant_id = oi.variant_id))
+                OR (LOWER(TRIM(cri_app.product_name)) = LOWER(TRIM(COALESCE(p.name, ''))))
+              )
+          )
       `;
       const params = [];
       if (customerId !== null && customerId !== undefined && customerId !== '') {
@@ -76,8 +213,8 @@ module.exports = function (db) {
       const insertStmt = db.prepare(`
         INSERT OR IGNORE INTO customer_rolling_items (
           customer_id, product_id, variant_id, product_name, pack_label,
-          quantity, unit_price, reason, source_order_id, source_order_item_id, source_order_number, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+          quantity, unit_price, reason, notes_history, source_order_id, source_order_item_id, source_order_number, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
       `);
 
       const insertAll = db.transaction((rows) => {
@@ -88,6 +225,11 @@ module.exports = function (db) {
           const packLabel = r.pack_size_value ? `${r.pack_size_value} ${r.pack_size_type || ''}`.trim() : '';
           const defaultReason = receivedQty > 0 ? 'Partial stock availability' : 'Out of stock';
           const reason = (r.plant_notes && String(r.plant_notes).trim()) || defaultReason;
+          const initialNotes = JSON.stringify([{
+            text: `${reason}${receivedQty > 0 ? ` (Delivered ${receivedQty}/${r.quantity})` : ''}`,
+            timestamp: new Date().toISOString(),
+            author: 'System'
+          }]);
           insertStmt.run(
             r.customer_id,
             r.product_id || null,
@@ -97,6 +239,7 @@ module.exports = function (db) {
             shortfall,
             Number(r.unit_price || 0),
             reason,
+            initialNotes,
             r.order_id,
             r.order_item_id,
             r.order_number || ''
@@ -629,6 +772,7 @@ module.exports = function (db) {
         }
 
         const fullOrder = getFullOrderById(id);
+        reconcileApprovedRollingItemsForOrder(fullOrder);
 
         // Audit Log
         activityLogger.logActivity(req, {
@@ -754,18 +898,26 @@ module.exports = function (db) {
       try {
         syncUndeliveredOrderItems(null);
         const rows = db.prepare(`
-          SELECT customer_id, COUNT(*) as pending_count
+          SELECT
+            customer_id,
+            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_count,
+            SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) as approved_count
           FROM customer_rolling_items
-          WHERE status = 'pending'
+          WHERE status IN ('pending', 'approved')
           GROUP BY customer_id
         `).all();
         const counts = {};
+        const breakdown = {};
         rows.forEach(r => {
           if (isCustomerAccessible(req, r.customer_id)) {
-            counts[r.customer_id] = r.pending_count;
+            counts[r.customer_id] = Number(r.pending_count || 0) + Number(r.approved_count || 0);
+            breakdown[r.customer_id] = {
+              pending: Number(r.pending_count || 0),
+              approved: Number(r.approved_count || 0)
+            };
           }
         });
-        res.json({ success: true, counts });
+        res.json({ success: true, counts, breakdown });
       } catch (err) {
         console.error('[Orders] getRollingListCounts error:', err);
         res.status(500).json({ error: err.message });
@@ -782,22 +934,34 @@ module.exports = function (db) {
 
         syncUndeliveredOrderItems(customerId);
 
+        const hydrate = (row) => ({
+          ...row,
+          notes_history: parseNotesHistory(row.notes_history)
+        });
+
         const pendingItems = db.prepare(`
           SELECT * FROM customer_rolling_items
           WHERE customer_id = ? AND status = 'pending'
           ORDER BY created_at DESC, id DESC
-        `).all(customerId);
+        `).all(customerId).map(hydrate);
+
+        const approvedItems = db.prepare(`
+          SELECT * FROM customer_rolling_items
+          WHERE customer_id = ? AND status = 'approved'
+          ORDER BY updated_at DESC, id DESC
+        `).all(customerId).map(hydrate);
 
         const historyItems = db.prepare(`
           SELECT * FROM customer_rolling_items
-          WHERE customer_id = ? AND status != 'pending'
+          WHERE customer_id = ? AND status IN ('completed', 'removed')
           ORDER BY updated_at DESC, id DESC
-          LIMIT 30
-        `).all(customerId);
+          LIMIT 40
+        `).all(customerId).map(hydrate);
 
         res.json({
           success: true,
           items: pendingItems,
+          approved: approvedItems,
           history: historyItems
         });
       } catch (err) {
@@ -816,7 +980,8 @@ module.exports = function (db) {
           pack_label = '',
           quantity = 1,
           unit_price = 0,
-          reason = 'Out of stock'
+          reason = 'Out of stock',
+          status = 'approved'
         } = req.body || {};
 
         if (!customer_id || !product_name || !String(product_name).trim()) {
@@ -827,11 +992,20 @@ module.exports = function (db) {
         }
 
         const qty = Math.max(0.01, Number(quantity) || 1);
+        const cleanReason = String(reason || 'Out of stock').trim();
+        const author = req.user?.full_name || req.user?.username || 'User';
+        const initialNotes = JSON.stringify([{
+          text: cleanReason,
+          timestamp: new Date().toISOString(),
+          author
+        }]);
+        const initialStatus = ['pending', 'approved'].includes(status) ? status : 'approved';
+
         const result = db.prepare(`
           INSERT INTO customer_rolling_items (
             customer_id, product_id, variant_id, product_name, pack_label,
-            quantity, unit_price, reason, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+            quantity, unit_price, reason, notes_history, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           customer_id,
           product_id || null,
@@ -840,13 +1014,41 @@ module.exports = function (db) {
           String(pack_label || '').trim(),
           qty,
           Number(unit_price) || 0,
-          String(reason || 'Out of stock').trim()
+          cleanReason,
+          initialNotes,
+          initialStatus
         );
 
         const created = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(result.lastInsertRowid);
-        res.json({ success: true, item: created });
+        res.json({
+          success: true,
+          item: { ...created, notes_history: parseNotesHistory(created.notes_history) }
+        });
       } catch (err) {
         console.error('[Orders] addRollingListItem error:', err);
+        res.status(500).json({ error: err.message });
+      }
+    },
+
+    addRollingListNote: (req, res) => {
+      try {
+        const itemId = req.params.itemId;
+        const existing = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(itemId);
+        if (!existing) return res.status(404).json({ error: 'Rolling item not found' });
+        if (!isCustomerAccessible(req, existing.customer_id)) {
+          return res.status(403).json({ error: 'Access denied to this customer' });
+        }
+        const text = String(req.body?.text || '').trim();
+        if (!text) return res.status(400).json({ error: 'Note text is required' });
+
+        const author = req.user?.full_name || req.user?.username || 'User';
+        const updated = appendNoteToRow(itemId, text, author);
+        res.json({
+          success: true,
+          item: { ...updated, notes_history: parseNotesHistory(updated.notes_history) }
+        });
+      } catch (err) {
+        console.error('[Orders] addRollingListNote error:', err);
         res.status(500).json({ error: err.message });
       }
     },
@@ -861,7 +1063,7 @@ module.exports = function (db) {
         }
 
         const { status, quantity, reason } = req.body || {};
-        const nextStatus = ['pending', 'completed', 'removed'].includes(status) ? status : existing.status;
+        const nextStatus = ['pending', 'approved', 'completed', 'removed'].includes(status) ? status : existing.status;
         const nextQty = quantity !== undefined ? Math.max(0.01, Number(quantity) || 1) : existing.quantity;
         const nextReason = reason !== undefined ? String(reason).trim() : existing.reason;
 
@@ -872,7 +1074,10 @@ module.exports = function (db) {
         `).run(nextStatus, nextQty, nextReason, itemId);
 
         const updated = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(itemId);
-        res.json({ success: true, item: updated });
+        res.json({
+          success: true,
+          item: { ...updated, notes_history: parseNotesHistory(updated.notes_history) }
+        });
       } catch (err) {
         console.error('[Orders] updateRollingListItem error:', err);
         res.status(500).json({ error: err.message });
