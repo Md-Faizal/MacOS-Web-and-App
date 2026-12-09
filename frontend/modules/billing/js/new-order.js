@@ -2083,8 +2083,10 @@ class OrdersView {
       };
 
       (Array.isArray(prefillItems) ? prefillItems : []).forEach(it => addMerged(it, false));
-      approvedRollingItems.forEach(it => {
-        if (it.subsequent_status === 'fulfilled') return;
+      const readyRollingItems = approvedRollingItems.filter(it =>
+        it.subsequent_status !== 'fulfilled' && it.subsequent_status !== 'ordered_pending'
+      );
+      readyRollingItems.forEach(it => {
         const effectiveQty = it.subsequent_status === 'partial' && Number(it.net_remaining_qty) > 0
           ? Number(it.net_remaining_qty)
           : Number(it.quantity || 1);
@@ -2092,9 +2094,9 @@ class OrdersView {
       });
       const initialItems = Array.from(mergedMap.values());
 
-      if (approvedRollingItems.length > 0 && window.showNotification) {
+      if (readyRollingItems.length > 0 && window.showNotification) {
         window.showNotification(
-          `📋 Auto-populated ${approvedRollingItems.length} approved rolling item${approvedRollingItems.length === 1 ? '' : 's'}`,
+          `📋 Auto-populated ${readyRollingItems.length} approved rolling item${readyRollingItems.length === 1 ? '' : 's'}`,
           'info',
           { app: 'Billing', title: 'Rolling List' }
         );
@@ -4994,16 +4996,20 @@ class OrdersView {
             : (activeTab === 'approved' ? '🛒 ORDER NOW' : '↺ RESTORE');
           const leftLabel = activeTab === 'pending'
             ? '✕ REJECT'
-            : (activeTab === 'approved' ? '✕ REMOVE' : '✕ DELETE');
+            : (activeTab === 'approved' ? '✕ CANCEL' : '✕ DELETE');
 
           const sourceBadge = item.source_order_number
             ? `<span class="rolling-source-order-link" data-order-id="${item.source_order_id || ''}" data-order-number="${Utils.escapeHtml(item.source_order_number)}" title="Double-click to open order #${Utils.escapeHtml(item.source_order_number)}" style="font-size: 9px; padding: 1px 5px; background: #e4e4e7; color: #18181b; border: 1px solid #a1a1aa; border-radius: 2px; cursor: pointer; font-weight: 700; text-decoration: underline dotted;">From #${Utils.escapeHtml(item.source_order_number)}</span>`
             : '<span style="font-size: 9px; padding: 1px 4px; background: #dbeafe; color: #1e40af; border-radius: 2px;">Manual</span>';
 
           const statusTag = activeTab === 'approved'
-            ? '<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e;">AUTO-NEXT ORDER</span>'
+            ? (item.subsequent_status === 'ordered_pending'
+              ? '<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: #dbeafe; color: #1d4ed8; border: 1px solid #60a5fa;">⏳ ORDERED / UNDER PROCESS</span>'
+              : (item.subsequent_status === 'fulfilled'
+                ? '<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e;">✓ FULFILLED</span>'
+                : '<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e;">AUTO-NEXT ORDER</span>'))
             : (activeTab === 'history'
-              ? `<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: ${item.status === 'completed' ? '#dcfce7' : '#fee2e2'}; color: ${item.status === 'completed' ? '#15803d' : '#b91c1c'};">${item.status === 'completed' ? 'FULFILLED' : 'REJECTED'}</span>`
+              ? `<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: ${item.status === 'completed' ? '#dcfce7' : '#fee2e2'}; color: ${item.status === 'completed' ? '#15803d' : '#b91c1c'};">${item.status === 'completed' ? 'FULFILLED' : 'CANCELLED'}</span>`
               : '');
 
           const notes = Array.isArray(item.notes_history) && item.notes_history.length > 0
@@ -5019,7 +5025,7 @@ class OrdersView {
               return `<span class="rolling-source-order-link" data-order-id="${so.order_id || ''}" data-order-number="${soNum}" title="Double-click to open #${soNum}" style="cursor: pointer; text-decoration: underline dotted; font-weight: 800;">#${soNum}</span>${soDate ? ` (${soDate})` : ''} [Ord ${so.ordered_qty}/Del ${so.delivered_qty}]`;
             }).join(', ');
 
-            let bg = '#eff6ff', border = '#93c5fd', color = '#1e40af', title = '⏳ ORDERED AFTERWARDS (PENDING DELIVERY)';
+            let bg = '#eff6ff', border = '#93c5fd', color = '#1e40af', title = `⏳ ALREADY ORDERED / UNDER PROCESS (Qty: ${item.in_process_qty || item.subsequent_ordered_qty})`;
             if (item.subsequent_status === 'fulfilled') {
               bg = '#dcfce7'; border = '#22c55e'; color = '#15803d';
               title = `✓ ORDERED AFTERWARDS & FULLY FULFILLED (Del: ${item.subsequent_delivered_qty})`;
@@ -5076,8 +5082,9 @@ class OrdersView {
                     ${sourceBadge}
                     ${statusTag}
                   </div>
-                  <div style="display: flex; gap: 4px;">
-                    <button type="button" class="rolling-btn-left" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #fee2e2; color: #b91c1c; border: 1px solid #ef4444; border-radius: 2px; cursor: pointer; font-weight: 700;">← ${activeTab === 'pending' ? 'Reject' : (activeTab === 'approved' ? 'Remove' : 'Delete')}</button>
+                  <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                    <button type="button" class="rolling-btn-left" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #fee2e2; color: #b91c1c; border: 1px solid #ef4444; border-radius: 2px; cursor: pointer; font-weight: 700;">← ${activeTab === 'pending' ? 'Reject' : (activeTab === 'approved' ? 'Cancel' : 'Delete')}</button>
+                    ${activeTab === 'approved' ? `<button type="button" class="rolling-btn-delete" data-item-id="${item.id}" title="Permanently delete from rolling list" style="font-size: 9px; padding: 2px 6px; background: #18181b; color: #ffffff; border: 1px solid #18181b; border-radius: 2px; cursor: pointer; font-weight: 700;">🗑 Delete</button>` : ''}
                     <button type="button" class="rolling-btn-right" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e; border-radius: 2px; cursor: pointer; font-weight: 700;">${activeTab === 'pending' ? 'Approve →' : (activeTab === 'approved' ? 'Order →' : 'Restore →')}</button>
                   </div>
                 </div>
@@ -5113,8 +5120,26 @@ class OrdersView {
         };
 
         const handleSwipeLeft = async (item) => {
-          await fetch(`/api/billing/orders/rolling-list/${item.id}`, { method: 'DELETE' });
-          if (window.showNotification) window.showNotification(`Removed ${item.product_name} from rolling list`, 'info', { app: 'Billing', title: 'Rolling List' });
+          if (activeTab === 'approved') {
+            await fetch(`/api/billing/orders/rolling-list/${item.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: 'removed', cancel_note: 'Cancelled manually from approved list' })
+            });
+            if (window.showNotification) window.showNotification(`Cancelled ${item.product_name} (moved to History)`, 'info', { app: 'Billing', title: 'Rolling List' });
+          } else {
+            const url = activeTab === 'history'
+              ? `/api/billing/orders/rolling-list/${item.id}?permanent=1`
+              : `/api/billing/orders/rolling-list/${item.id}`;
+            await fetch(url, { method: 'DELETE' });
+            if (window.showNotification) window.showNotification(`Removed ${item.product_name} from rolling list`, 'info', { app: 'Billing', title: 'Rolling List' });
+          }
+          await fetchAndRender();
+        };
+
+        const handlePermanentDelete = async (item) => {
+          await fetch(`/api/billing/orders/rolling-list/${item.id}?permanent=1`, { method: 'DELETE' });
+          if (window.showNotification) window.showNotification(`Deleted ${item.product_name} from rolling list`, 'info', { app: 'Billing', title: 'Rolling List' });
           await fetchAndRender();
         };
 
@@ -5172,6 +5197,10 @@ class OrdersView {
           card.querySelector('.rolling-btn-left')?.addEventListener('click', (e) => {
             e.stopPropagation();
             handleSwipeLeft(item);
+          });
+          card.querySelector('.rolling-btn-delete')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            handlePermanentDelete(item);
           });
           card.querySelector('.rolling-btn-right')?.addEventListener('click', (e) => {
             e.stopPropagation();

@@ -36,13 +36,13 @@ module.exports = function (db) {
     `);
     try {
       db.exec(`ALTER TABLE customer_rolling_items ADD COLUMN notes_history TEXT DEFAULT '[]'`);
-    } catch (_) {}
+    } catch (_) { }
     try {
       db.exec(`ALTER TABLE customer_rolling_items ADD COLUMN ordered_quantity REAL DEFAULT 0`);
-    } catch (_) {}
+    } catch (_) { }
     try {
       db.exec(`ALTER TABLE customer_rolling_items ADD COLUMN delivered_quantity REAL DEFAULT 0`);
-    } catch (_) {}
+    } catch (_) { }
   } catch (err) {
     console.warn('[Orders] Could not ensure customer_rolling_items table:', err.message);
   }
@@ -903,7 +903,7 @@ module.exports = function (db) {
         console.error('Error getting next order number:', error);
         res.status(500).json({ error: error.message });
       }
-  },
+    },
 
     getRollingListCounts: (req, res) => {
       try {
@@ -983,10 +983,11 @@ module.exports = function (db) {
             if (row.source_order_id && Number(oi.order_id) === Number(row.source_order_id)) continue;
 
             const oiTime = oi.order_date ? new Date(oi.order_date).getTime() : 0;
+            const isOpenOrder = oi.current_stage !== 'stage3' && oi.order_status !== 'complete';
             const isAfter = row.source_order_id
               ? (oiTime > anchorTime || (oiTime === anchorTime && Number(oi.order_id) > Number(row.source_order_id)))
               : (oiTime >= anchorTime);
-            if (!isAfter) continue;
+            if (!isAfter && !isOpenOrder) continue;
 
             const productMatches = (row.product_id && oi.product_id && String(row.product_id) === String(oi.product_id))
               ? (!row.variant_id || !oi.variant_id || String(row.variant_id) === String(oi.variant_id))
@@ -1015,12 +1016,17 @@ module.exports = function (db) {
 
           const subsequentOrderedQty = matchingSubsequent.reduce((s, e) => s + e.ordered_qty, 0);
           const subsequentDeliveredQty = matchingSubsequent.reduce((s, e) => s + e.delivered_qty, 0);
+          const inProcessQty = matchingSubsequent
+            .filter(e => e.current_stage !== 'stage3' && e.status !== 'complete')
+            .reduce((s, e) => s + e.ordered_qty, 0);
           const requiredQty = Number(row.quantity || 0);
 
           let subsequentStatus = 'none';
           if (matchingSubsequent.length > 0) {
             if (subsequentDeliveredQty >= requiredQty && requiredQty > 0) {
               subsequentStatus = 'fulfilled';
+            } else if (inProcessQty > 0) {
+              subsequentStatus = 'ordered_pending';
             } else if (subsequentDeliveredQty > 0) {
               subsequentStatus = 'partial';
             } else if (subsequentOrderedQty > 0) {
@@ -1036,6 +1042,7 @@ module.exports = function (db) {
             subsequent_status: subsequentStatus,
             subsequent_ordered_qty: subsequentOrderedQty,
             subsequent_delivered_qty: subsequentDeliveredQty,
+            in_process_qty: inProcessQty,
             net_remaining_qty: Math.max(0, requiredQty - subsequentDeliveredQty)
           };
         };
@@ -1050,26 +1057,48 @@ module.exports = function (db) {
           ORDER BY cri.created_at DESC, cri.id DESC
         `).all(customerId).map(enrichWithSubsequentOrders);
 
-        const approvedItems = db.prepare(`
+        const approvedItemsRaw = db.prepare(`
           SELECT cri.*,
-                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN cri.ordered_quantity ELSE COALESCE(oi.quantity, 0) END AS ordered_quantity,
-                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
+          CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN cri.ordered_quantity ELSE COALESCE(oi.quantity, 0) END AS ordered_quantity,
+          CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
           FROM customer_rolling_items cri
           LEFT JOIN order_items oi ON cri.source_order_item_id = oi.id
           WHERE cri.customer_id = ? AND cri.status = 'approved'
           ORDER BY cri.updated_at DESC, cri.id DESC
-        `).all(customerId).map(enrichWithSubsequentOrders);
+          `).all(customerId).map(enrichWithSubsequentOrders);
+
+        // Auto-move approved items to History ('completed') once fully fulfilled by completed subsequent orders
+        const approvedItems = [];
+        for (const item of approvedItemsRaw) {
+          const allSubsequentCompleted = item.subsequent_orders.length > 0 && item.subsequent_orders.every(so => so.current_stage === 'stage3' || so.status === 'complete');
+          if (item.subsequent_status === 'fulfilled' && allSubsequentCompleted) {
+            const notes = parseNotesHistory(item.notes_history);
+            const orderRefs = item.subsequent_orders.map(so => `#${ so.order_number }`).join(', ');
+            notes.push({
+              text: `Fully fulfilled(${ item.subsequent_delivered_qty }) in ${ orderRefs }`,
+              timestamp: new Date().toISOString(),
+              author: 'System'
+            });
+            db.prepare(`
+              UPDATE customer_rolling_items
+              SET status = 'completed', notes_history = ?, updated_at = CURRENT_TIMESTAMP
+              WHERE id = ?
+          `).run(JSON.stringify(notes), item.id);
+          } else {
+            approvedItems.push(item);
+          }
+        }
 
         const historyItems = db.prepare(`
           SELECT cri.*,
-                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN cri.ordered_quantity ELSE COALESCE(oi.quantity, 0) END AS ordered_quantity,
-                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
+          CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN cri.ordered_quantity ELSE COALESCE(oi.quantity, 0) END AS ordered_quantity,
+          CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
           FROM customer_rolling_items cri
           LEFT JOIN order_items oi ON cri.source_order_item_id = oi.id
-          WHERE cri.customer_id = ? AND cri.status IN ('completed', 'removed')
+          WHERE cri.customer_id = ? AND cri.status IN('completed', 'removed')
           ORDER BY cri.updated_at DESC, cri.id DESC
           LIMIT 40
-        `).all(customerId).map(enrichWithSubsequentOrders);
+          `).all(customerId).map(enrichWithSubsequentOrders);
 
         res.json({
           success: true,
@@ -1115,11 +1144,11 @@ module.exports = function (db) {
         const initialStatus = ['pending', 'approved'].includes(status) ? status : 'approved';
 
         const result = db.prepare(`
-          INSERT INTO customer_rolling_items (
+          INSERT INTO customer_rolling_items(
             customer_id, product_id, variant_id, product_name, pack_label,
             quantity, unit_price, reason, notes_history, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
+          ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(
           customer_id,
           product_id || null,
           variant_id || null,
@@ -1175,16 +1204,25 @@ module.exports = function (db) {
           return res.status(403).json({ error: 'Access denied to this customer' });
         }
 
-        const { status, quantity, reason } = req.body || {};
+        const { status, quantity, reason, cancel_note } = req.body || {};
         const nextStatus = ['pending', 'approved', 'completed', 'removed'].includes(status) ? status : existing.status;
         const nextQty = quantity !== undefined ? Math.max(0.01, Number(quantity) || 1) : existing.quantity;
         const nextReason = reason !== undefined ? String(reason).trim() : existing.reason;
 
+        let nextNotes = parseNotesHistory(existing.notes_history);
+        if (nextStatus === 'removed' && existing.status !== 'removed') {
+          nextNotes.push({
+            text: String(cancel_note || 'Cancelled from rolling list').trim(),
+            timestamp: new Date().toISOString(),
+            author: req.user?.full_name || req.user?.username || 'User'
+          });
+        }
+
         db.prepare(`
           UPDATE customer_rolling_items
-          SET status = ?, quantity = ?, reason = ?, updated_at = CURRENT_TIMESTAMP
+          SET status = ?, quantity = ?, reason = ?, notes_history = ?, updated_at = CURRENT_TIMESTAMP
           WHERE id = ?
-        `).run(nextStatus, nextQty, nextReason, itemId);
+        `).run(nextStatus, nextQty, nextReason, JSON.stringify(nextNotes), itemId);
 
         const updated = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(itemId);
         res.json({
@@ -1206,13 +1244,14 @@ module.exports = function (db) {
           return res.status(403).json({ error: 'Access denied to this customer' });
         }
 
-        // Soft-remove if linked to an order_item so auto-sync doesn't re-create it
+        const permanent = req.query?.permanent === '1' || req.query?.permanent === 'true';
         if (existing.source_order_item_id) {
+          // Keep row with 'deleted' (if permanent) or 'removed' (if cancelled) so auto-sync doesn't re-create it
           db.prepare(`
             UPDATE customer_rolling_items
-            SET status = 'removed', updated_at = CURRENT_TIMESTAMP
+            SET status = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
-          `).run(itemId);
+          `).run(permanent ? 'deleted' : 'removed', itemId);
         } else {
           db.prepare('DELETE FROM customer_rolling_items WHERE id = ?').run(itemId);
         }
@@ -1244,15 +1283,15 @@ function generateOrderNumber(db, orderDate = new Date()) {
       FROM orders
       WHERE date(order_date) >= date(?)
         AND date(order_date) <= date(?)
-    `).get(yrStart, yrEnd);
+            `).get(yrStart, yrEnd);
 
     const sequence = (countResult?.count || 0) + 1;
     const sequenceStr = String(sequence).padStart(4, '0');
 
-    return `ORD-${yrShort}${sequenceStr}`;
+    return `ORD - ${ yrShort }${ sequenceStr } `;
   } catch (err) {
     console.error('Error generating order number:', err);
-    return `ORD-${Date.now().toString().slice(-8)}`;
+    return `ORD - ${ Date.now().toString().slice(-8) } `;
   }
 }
 
