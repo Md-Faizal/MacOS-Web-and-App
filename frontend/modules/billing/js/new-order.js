@@ -2009,7 +2009,13 @@ class OrdersView {
       };
 
       (Array.isArray(prefillItems) ? prefillItems : []).forEach(it => addMerged(it, false));
-      approvedRollingItems.forEach(it => addMerged(it, true));
+      approvedRollingItems.forEach(it => {
+        if (it.subsequent_status === 'fulfilled') return;
+        const effectiveQty = it.subsequent_status === 'partial' && Number(it.net_remaining_qty) > 0
+          ? Number(it.net_remaining_qty)
+          : Number(it.quantity || 1);
+        addMerged({ ...it, quantity: effectiveQty }, true);
+      });
       const initialItems = Array.from(mergedMap.values());
 
       if (approvedRollingItems.length > 0 && window.showNotification) {
@@ -4911,6 +4917,32 @@ class OrdersView {
             ? item.notes_history
             : (item.reason ? [{ text: item.reason, timestamp: item.updated_at || item.created_at, author: '' }] : []);
 
+          const subOrders = Array.isArray(item.subsequent_orders) ? item.subsequent_orders : [];
+          let subsequentHtml = '';
+          if (subOrders.length > 0) {
+            const subLinks = subOrders.map(so => {
+              const soNum = Utils.escapeHtml(so.order_number || `ORD-${so.order_id}`);
+              const soDate = so.order_date ? Utils.formatDate(so.order_date) : '';
+              return `<span class="rolling-source-order-link" data-order-id="${so.order_id || ''}" data-order-number="${soNum}" title="Double-click to open #${soNum}" style="cursor: pointer; text-decoration: underline dotted; font-weight: 800;">#${soNum}</span>${soDate ? ` (${soDate})` : ''} [Ord ${so.ordered_qty}/Del ${so.delivered_qty}]`;
+            }).join(', ');
+
+            let bg = '#eff6ff', border = '#93c5fd', color = '#1e40af', title = '⏳ ORDERED AFTERWARDS (PENDING DELIVERY)';
+            if (item.subsequent_status === 'fulfilled') {
+              bg = '#dcfce7'; border = '#22c55e'; color = '#15803d';
+              title = `✓ ORDERED AFTERWARDS & FULLY FULFILLED (Del: ${item.subsequent_delivered_qty})`;
+            } else if (item.subsequent_status === 'partial') {
+              bg = '#fef3c7'; border = '#f59e0b'; color = '#b45309';
+              title = `◐ ORDERED AFTERWARDS (PARTIAL: ${item.subsequent_delivered_qty} Del · Net Remaining: ${item.net_remaining_qty})`;
+            }
+
+            subsequentHtml = `
+              <div style="margin-top: 6px; padding: 5px 7px; background: ${bg}; border: 1px solid ${border}; border-radius: 2px; font-size: 9px; color: ${color}; line-height: 1.4;">
+                <div style="font-weight: 900;">${title}</div>
+                <div style="margin-top: 2px;">Later orders: ${subLinks}</div>
+              </div>
+            `;
+          }
+
           const notesHtml = notes.length > 0 ? `
             <div style="margin-top: 6px; padding: 5px 7px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 2px; display: flex; flex-direction: column; gap: 3px;">
               ${notes.map(n => `
@@ -4956,6 +4988,7 @@ class OrdersView {
                     <button type="button" class="rolling-btn-right" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e; border-radius: 2px; cursor: pointer; font-weight: 700;">${activeTab === 'pending' ? 'Approve →' : (activeTab === 'approved' ? 'Order →' : 'Restore →')}</button>
                   </div>
                 </div>
+                ${subsequentHtml}
                 ${notesHtml}
                 ${noteInputHtml}
               </div>

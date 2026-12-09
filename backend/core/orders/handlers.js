@@ -945,10 +945,100 @@ module.exports = function (db) {
 
         syncUndeliveredOrderItems(customerId);
 
-        const hydrate = (row) => ({
-          ...row,
-          notes_history: parseNotesHistory(row.notes_history)
+        const customerOrderItems = db.prepare(`
+          SELECT
+            o.id AS order_id,
+            o.order_number,
+            COALESCE(o.order_date, o.created_at) AS order_date,
+            o.current_stage,
+            o.status AS order_status,
+            oi.product_id,
+            oi.variant_id,
+            COALESCE(p.name, '') AS product_name,
+            COALESCE(oi.quantity, 0) AS ordered_qty,
+            COALESCE(oi.received_quantity, 0) AS delivered_qty
+          FROM order_items oi
+          JOIN orders o ON oi.order_id = o.id
+          LEFT JOIN products p ON oi.product_id = p.id
+          WHERE o.customer_id = ?
+            AND COALESCE(o.status, '') != 'cancelled'
+          ORDER BY COALESCE(o.order_date, o.created_at) ASC, o.id ASC
+        `).all(customerId);
+
+        const orderDateById = {};
+        customerOrderItems.forEach(r => {
+          if (!orderDateById[r.order_id]) orderDateById[r.order_id] = r.order_date;
         });
+
+        const enrichWithSubsequentOrders = (row) => {
+          const anchorDateStr = (row.source_order_id && orderDateById[row.source_order_id])
+            ? orderDateById[row.source_order_id]
+            : row.created_at;
+          const anchorTime = anchorDateStr ? new Date(anchorDateStr).getTime() : 0;
+
+          const matchingSubsequent = [];
+          const byOrder = new Map();
+
+          for (const oi of customerOrderItems) {
+            if (row.source_order_id && Number(oi.order_id) === Number(row.source_order_id)) continue;
+
+            const oiTime = oi.order_date ? new Date(oi.order_date).getTime() : 0;
+            const isAfter = row.source_order_id
+              ? (oiTime > anchorTime || (oiTime === anchorTime && Number(oi.order_id) > Number(row.source_order_id)))
+              : (oiTime >= anchorTime);
+            if (!isAfter) continue;
+
+            const productMatches = (row.product_id && oi.product_id && String(row.product_id) === String(oi.product_id))
+              ? (!row.variant_id || !oi.variant_id || String(row.variant_id) === String(oi.variant_id))
+              : (row.product_name && oi.product_name && String(row.product_name).trim().toLowerCase() === String(oi.product_name).trim().toLowerCase());
+            if (!productMatches) continue;
+
+            if (!byOrder.has(oi.order_id)) {
+              byOrder.set(oi.order_id, {
+                order_id: oi.order_id,
+                order_number: oi.order_number,
+                order_date: oi.order_date,
+                current_stage: oi.current_stage,
+                status: oi.order_status,
+                ordered_qty: 0,
+                delivered_qty: 0
+              });
+            }
+            const entry = byOrder.get(oi.order_id);
+            entry.ordered_qty += Number(oi.ordered_qty || 0);
+            entry.delivered_qty += Number(oi.delivered_qty || 0);
+          }
+
+          for (const entry of byOrder.values()) {
+            matchingSubsequent.push(entry);
+          }
+
+          const subsequentOrderedQty = matchingSubsequent.reduce((s, e) => s + e.ordered_qty, 0);
+          const subsequentDeliveredQty = matchingSubsequent.reduce((s, e) => s + e.delivered_qty, 0);
+          const requiredQty = Number(row.quantity || 0);
+
+          let subsequentStatus = 'none';
+          if (matchingSubsequent.length > 0) {
+            if (subsequentDeliveredQty >= requiredQty && requiredQty > 0) {
+              subsequentStatus = 'fulfilled';
+            } else if (subsequentDeliveredQty > 0) {
+              subsequentStatus = 'partial';
+            } else if (subsequentOrderedQty > 0) {
+              subsequentStatus = 'ordered_pending';
+            }
+          }
+
+          return {
+            ...row,
+            source_order_date: anchorDateStr || null,
+            notes_history: parseNotesHistory(row.notes_history),
+            subsequent_orders: matchingSubsequent,
+            subsequent_status: subsequentStatus,
+            subsequent_ordered_qty: subsequentOrderedQty,
+            subsequent_delivered_qty: subsequentDeliveredQty,
+            net_remaining_qty: Math.max(0, requiredQty - subsequentDeliveredQty)
+          };
+        };
 
         const pendingItems = db.prepare(`
           SELECT cri.*,
@@ -958,7 +1048,7 @@ module.exports = function (db) {
           LEFT JOIN order_items oi ON cri.source_order_item_id = oi.id
           WHERE cri.customer_id = ? AND cri.status = 'pending'
           ORDER BY cri.created_at DESC, cri.id DESC
-        `).all(customerId).map(hydrate);
+        `).all(customerId).map(enrichWithSubsequentOrders);
 
         const approvedItems = db.prepare(`
           SELECT cri.*,
@@ -968,7 +1058,7 @@ module.exports = function (db) {
           LEFT JOIN order_items oi ON cri.source_order_item_id = oi.id
           WHERE cri.customer_id = ? AND cri.status = 'approved'
           ORDER BY cri.updated_at DESC, cri.id DESC
-        `).all(customerId).map(hydrate);
+        `).all(customerId).map(enrichWithSubsequentOrders);
 
         const historyItems = db.prepare(`
           SELECT cri.*,
@@ -979,7 +1069,7 @@ module.exports = function (db) {
           WHERE cri.customer_id = ? AND cri.status IN ('completed', 'removed')
           ORDER BY cri.updated_at DESC, cri.id DESC
           LIMIT 40
-        `).all(customerId).map(hydrate);
+        `).all(customerId).map(enrichWithSubsequentOrders);
 
         res.json({
           success: true,
