@@ -133,10 +133,42 @@ EOF
     sudo systemctl reload nginx || sudo nginx -s reload
 }
 
+ensure_docker_bridge() {
+    local bridge_net bridge_id bridge_dev
+    bridge_net=$(docker network inspect macos-stack_default --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}' 2>/dev/null || true)
+    bridge_id=$(docker network inspect macos-stack_default --format '{{.Id}}' 2>/dev/null | cut -c1-12 || true)
+    if [ -n "$bridge_net" ] && [ -n "$bridge_id" ]; then
+        bridge_dev="br-${bridge_id}"
+        if ip link show "$bridge_dev" >/dev/null 2>&1; then
+            if ! ip addr show dev "$bridge_dev" 2>/dev/null | grep -q "inet ${bridge_net}/"; then
+                log "Restoring missing IP ${bridge_net}/16 on Docker bridge ${bridge_dev}"
+                ip addr add "${bridge_net}/16" dev "$bridge_dev" 2>/dev/null || true
+            fi
+            if ip link show "$bridge_dev" 2>/dev/null | grep -q "state DOWN"; then
+                ip link set "$bridge_dev" up 2>/dev/null || true
+            fi
+        fi
+    fi
+}
+
 attempt_recreate_slot() {
     local slot="$1"
     log "Attempting container recreation for $slot"
     docker compose -f "$COMPOSE_FILE" up -d --force-recreate --no-deps "macos-server-$slot" >/dev/null 2>&1 || true
+}
+
+wait_for_slot_healthy() {
+    local slot="$1"
+    local attempts="${2:-15}"
+    local i=0
+    while [ "$i" -lt "$attempts" ]; do
+        if check_slot "$slot"; then
+            return 0
+        fi
+        sleep 2
+        i=$((i + 1))
+    done
+    return 1
 }
 
 main() {
@@ -159,6 +191,8 @@ main() {
             exit 1
         fi
     fi
+
+    ensure_docker_bridge
 
     if check_slot "$active_slot"; then
         write_count "$ACTIVE_FAILURES_FILE" 0
@@ -192,9 +226,8 @@ main() {
     write_count "$STANDBY_SUCCESS_FILE" 0
     log "Standby slot $standby_slot is unhealthy; attempting recovery on the active slot."
     attempt_recreate_slot "$active_slot"
-    sleep 5
 
-    if check_slot "$active_slot"; then
+    if wait_for_slot_healthy "$active_slot" 15; then
         write_count "$ACTIVE_FAILURES_FILE" 0
         log "Recovered active slot $active_slot on $active_port."
         exit 0
@@ -202,9 +235,8 @@ main() {
 
     log "Active slot recovery failed. Attempting to start standby slot $standby_slot..."
     attempt_recreate_slot "$standby_slot"
-    sleep 5
 
-    if check_slot "$standby_slot"; then
+    if wait_for_slot_healthy "$standby_slot" 15; then
         write_count "$ACTIVE_FAILURES_FILE" 0
         write_count "$STANDBY_SUCCESS_FILE" 0
         log "Standby slot $standby_slot on $standby_port is healthy after recovery; switching traffic."

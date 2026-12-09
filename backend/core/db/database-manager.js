@@ -497,7 +497,7 @@ class DatabaseManager {
       const migrationsDir = path.join(__dirname, 'migrations');
       if (fs.existsSync(migrationsDir)) {
         const migrationFiles = fs.readdirSync(migrationsDir)
-          .filter(f => f.endsWith('.js'))
+          .filter(f => f.endsWith('.js') && !f.endsWith('.test.js'))
           .sort();
 
         if (migrationFiles.length > 0) {
