@@ -1977,6 +1977,35 @@ class OrdersView {
         log.warn('Unable to auto-load approved rolling items:', err);
       }
 
+      const pickLatestBatch = (batchesList) => {
+        if (!Array.isArray(batchesList) || !batchesList.length) return null;
+        const now = new Date();
+        now.setHours(0, 0, 0, 0);
+        const unexpired = batchesList.filter(b => {
+          const expVal = b.exp_date || b.expiryDate;
+          if (!expVal) return true;
+          const exp = new Date(expVal);
+          return isNaN(exp.getTime()) || exp >= now;
+        });
+        const pool = unexpired.length > 0 ? unexpired : batchesList;
+        return [...pool].sort((a, b) => {
+          const mfgA = a.mfg_date || a.mfgDate ? new Date(a.mfg_date || a.mfgDate).getTime() : 0;
+          const mfgB = b.mfg_date || b.mfgDate ? new Date(b.mfg_date || b.mfgDate).getTime() : 0;
+          const validMfgA = Number.isNaN(mfgA) ? 0 : mfgA;
+          const validMfgB = Number.isNaN(mfgB) ? 0 : mfgB;
+          if (validMfgB !== validMfgA) return validMfgB - validMfgA;
+
+          const expA = a.exp_date || a.expiryDate ? new Date(a.exp_date || a.expiryDate).getTime() : 0;
+          const expB = b.exp_date || b.expiryDate ? new Date(b.exp_date || b.expiryDate).getTime() : 0;
+          const validExpA = Number.isNaN(expA) ? 0 : expA;
+          const validExpB = Number.isNaN(expB) ? 0 : expB;
+          if (validExpB !== validExpA) return validExpB - validExpA;
+
+          return (Number(b.id) || 0) - (Number(a.id) || 0);
+        })[0];
+      };
+
+      const rollingNoteLines = [];
       const mergedMap = new Map();
       const addMerged = (item, fromRolling = false) => {
         if (!item) return;
@@ -1984,25 +2013,70 @@ class OrdersView {
           ? `rolling:${item.id}`
           : `prod:${item.product_id || ''}|${item.variant_id || ''}|${String(item.product_name || '').trim().toLowerCase()}`;
         if (mergedMap.has(key)) return;
+
         const matchedProd = (this.products || []).find(p =>
           (item.product_id && String(p.id) === String(item.product_id)) ||
           (item.product_name && String(p.name || '').trim().toLowerCase() === String(item.product_name).trim().toLowerCase())
         );
+
+        const variants = Array.isArray(matchedProd?.variants) ? matchedProd.variants : [];
+        const targetPackLabel = String(item.pack_label || item.pack || '').trim().toLowerCase();
+        let matchedVariant = null;
+        if (item.variant_id) {
+          matchedVariant = variants.find(v => String(v.id) === String(item.variant_id)) || null;
+        }
+        if (!matchedVariant && targetPackLabel) {
+          matchedVariant = variants.find(v =>
+            `${v.pack_size_value || v.packSize || ''} ${v.pack_size_type || ''}`.trim().toLowerCase() === targetPackLabel
+          ) || null;
+        }
+        if (!matchedVariant && variants.length > 0) {
+          matchedVariant = variants[0];
+        }
+
+        const resolvedVariantId = item.variant_id || matchedVariant?.id || null;
+        const prodBatches = Array.isArray(matchedProd?.batches) ? matchedProd.batches : [];
+        const variantBatches = Array.isArray(matchedVariant?.batches) && matchedVariant.batches.length
+          ? matchedVariant.batches
+          : prodBatches.filter(b => b.variant_id == null || !resolvedVariantId || String(b.variant_id) === String(resolvedVariantId));
+        const latestBatch = item.batch_id
+          ? (variantBatches.find(b => String(b.id) === String(item.batch_id)) || pickLatestBatch(variantBatches))
+          : pickLatestBatch(variantBatches.length ? variantBatches : prodBatches);
+
         const qty = Number(item.quantity || item.qty || 1);
-        const price = Number(item.unit_price || item.price || matchedProd?.price || 0);
+        const price = Number(latestBatch?.mrp || item.unit_price || item.price || matchedVariant?.price || matchedProd?.mrp || matchedProd?.price || 0);
+        const packVal = matchedVariant?.pack_size_value || item.pack_size_value || matchedProd?.pack_size_value || '';
+        const packType = matchedVariant?.pack_size_type || item.pack_size_type || matchedProd?.pack_size_type || '';
+        const isFromRolling = fromRolling || Boolean(item.from_rolling_list) || Boolean(item.source_order_number) || Boolean(item.reason);
+        const prodName = item.product_name || matchedProd?.name || 'Product';
+        const variantStr = packVal ? `${packVal} ${packType}`.trim() : (item.pack_label || item.pack || '');
+
+        if (isFromRolling) {
+          const latestNote = Array.isArray(item.notes_history) && item.notes_history.length > 0
+            ? item.notes_history[item.notes_history.length - 1]?.text
+            : '';
+          const reasonText = (item.reason || latestNote || 'Rolling item').trim();
+          const srcRef = item.source_order_number || item.rolling_source_order || '';
+          rollingNoteLines.push(`• ${prodName}${variantStr ? ` (${variantStr})` : ''} [Rolling${srcRef ? ` #${srcRef}` : ''}]: ${reasonText}`);
+        }
+
         mergedMap.set(key, {
           product_id: item.product_id || matchedProd?.id || null,
-          variant_id: item.variant_id || null,
-          product_name: item.product_name || matchedProd?.name || 'Product',
-          pack_size_value: item.pack_size_value || matchedProd?.pack_size_value || '',
-          pack_size_type: item.pack_size_type || matchedProd?.pack_size_type || '',
-          pack: item.pack_label || item.pack || '',
+          variant_id: resolvedVariantId,
+          batch_id: latestBatch?.id || item.batch_id || null,
+          batch_no: latestBatch?.batch_no || latestBatch?.batchNo || item.batch_no || '',
+          mrp: latestBatch?.mrp || price,
+          product_name: prodName,
+          pack_size_value: packVal,
+          pack_size_type: packType,
+          pack: item.pack_label || item.pack || variantStr,
           qty,
           quantity: qty,
           unit_price: price,
           price,
           line_total: qty * price,
-          from_rolling_list: fromRolling || Boolean(item.from_rolling_list),
+          from_rolling_list: isFromRolling,
+          rolling_marker_visible: isFromRolling,
           rolling_item_id: fromRolling ? item.id : (item.rolling_item_id || null),
           rolling_source_order: item.source_order_number || item.rolling_source_order || ''
         });
@@ -2034,7 +2108,7 @@ class OrdersView {
         current_stage: 'stage1',
         order_date: orderDate.toISOString(),
         items: initialItems,
-        order_notes: '',
+        order_notes: rollingNoteLines.join('\n'),
         qc_date: null,
         qc_notes: '',
         delivery_notes: '',
@@ -3245,7 +3319,15 @@ class OrdersView {
         return `
           <div style="padding:10px; border-bottom:1px solid #ddd; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <div style="flex:1; min-width:140px;">
-              <div class="order-item-product-name" data-idx="${idx}" title="Double-click to open in Product List" style="font-weight:600; word-break:break-word; line-height:1.3; cursor:pointer;">${Utils.escapeHtml(item.product_name || 'Unknown')}</div>
+              <div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px;">
+                <span class="order-item-product-name" data-idx="${idx}" title="Double-click to open in Product List" style="font-weight:600; word-break:break-word; line-height:1.3; cursor:pointer;">${Utils.escapeHtml(item.product_name || 'Unknown')}</span>
+                ${(item.from_rolling_list && item.rolling_marker_visible !== false) ? `
+                  <span class="rolling-auto-marker" data-idx="${idx}" style="display:inline-flex; align-items:center; gap:3px; font-size:9px; font-weight:800; color:#15803d; background:#dcfce7; border:1px solid #22c55e; padding:1px 5px; border-radius:2px; white-space:nowrap;">
+                    📋 ROLLING${item.rolling_source_order ? ` #${Utils.escapeHtml(item.rolling_source_order)}` : ''}
+                    <button type="button" class="dismiss-rolling-marker" data-idx="${idx}" title="Dismiss marker" style="background:none; border:none; color:#15803d; font-weight:900; font-size:10px; cursor:pointer; padding:0 1px; line-height:1;">×</button>
+                  </span>
+                ` : ''}
+              </div>
               <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:4px;">
                 ${variantDisplay ? `<span class="order-item-variant" data-idx="${idx}" title="Double-click to change variant" style="font-size:9px; color:#0066cc; background:#e8f1fb; padding:1px 5px; border-radius:2px; cursor:pointer;">${Utils.escapeHtml(variantDisplay)}</span>` : ''}
                 <span class="order-item-batch" data-idx="${idx}" title="Double-click to change batch" style="font-size:9px; color:#666; background:#f0f0f0; padding:1px 5px; border-radius:2px; cursor:pointer;">Batch: ${Utils.escapeHtml(batchDisplay)}</span>
@@ -3285,6 +3367,17 @@ class OrdersView {
 
       // Event handlers
       this.bindOrderItemQuickActions(container);
+      container.querySelectorAll('.dismiss-rolling-marker').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parseInt(btn.dataset.idx);
+          const item = this.currentOrderData.items[idx];
+          if (item) {
+            item.rolling_marker_visible = false;
+            this.renderStage1Items();
+          }
+        });
+      });
       container.querySelectorAll('.item-note-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const idx = parseInt(btn.dataset.idx);
