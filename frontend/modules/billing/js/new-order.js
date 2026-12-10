@@ -5033,7 +5033,7 @@ class OrdersView {
                 ? '<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e;">✓ FULFILLED</span>'
                 : '<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e;">AUTO-NEXT ORDER</span>'))
             : (activeTab === 'history'
-              ? `<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: ${item.status === 'completed' ? '#dcfce7' : '#fee2e2'}; color: ${item.status === 'completed' ? '#15803d' : '#b91c1c'};">${item.status === 'completed' ? 'FULFILLED' : 'CANCELLED'}</span>`
+              ? `<span style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 2px; background: ${item.status === 'completed' ? '#dcfce7' : (item.status === 'adjusted' ? '#fef3c7' : '#fee2e2')}; color: ${item.status === 'completed' ? '#15803d' : (item.status === 'adjusted' ? '#92400e' : '#b91c1c')}; border: 1px solid ${item.status === 'completed' ? '#22c55e' : (item.status === 'adjusted' ? '#f59e0b' : '#ef4444')};">${item.status === 'completed' ? 'FULFILLED' : (item.status === 'adjusted' ? 'ADJUSTED / CLOSED' : 'CANCELLED')}</span>`
               : '');
 
           const notes = Array.isArray(item.notes_history) && item.notes_history.length > 0
@@ -5109,7 +5109,7 @@ class OrdersView {
                       <span style="font-size: 9px; font-weight: 700; color: #3f3f46; background: #f4f4f5; border: 1px solid #d4d4d8; padding: 1px 5px; border-radius: 2px;">ORD: ${Number(item.ordered_quantity)}</span>
                       <span style="font-size: 9px; font-weight: 700; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; padding: 1px 5px; border-radius: 2px;">DEL: ${Number(item.delivered_quantity || 0)}</span>
                     ` : ''}
-                    <span style="font-size: 10px; font-weight: 900; color: #ffffff; background: #000000; border: 1px solid #000000; padding: 1px 6px; border-radius: 2px; white-space: nowrap;">TO ORDER: ${item.quantity}</span>
+                    <span style="font-size: 10px; font-weight: 900; color: #ffffff; background: #000000; border: 1px solid #000000; padding: 1px 6px; border-radius: 2px; white-space: nowrap;">TO ORDER: ${item.subsequent_status === 'partial' && item.net_remaining_qty !== undefined ? item.net_remaining_qty : (item.subsequent_status === 'fulfilled' ? 0 : item.quantity)}</span>
                   </div>
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
@@ -5119,6 +5119,7 @@ class OrdersView {
                   </div>
                   <div style="display: flex; gap: 4px; flex-wrap: wrap;">
                     <button type="button" class="rolling-btn-left" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #fee2e2; color: #b91c1c; border: 1px solid #ef4444; border-radius: 2px; cursor: pointer; font-weight: 700;">← ${activeTab === 'pending' ? 'Reject' : (activeTab === 'approved' ? 'Cancel' : 'Delete')}</button>
+                    ${activeTab !== 'history' ? `<button type="button" class="rolling-btn-adjusted" data-item-id="${item.id}" title="Mark as adjusted in bill / closed (no backorder)" style="font-size: 9px; padding: 2px 6px; background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 2px; cursor: pointer; font-weight: 700;">✓ Adjusted</button>` : ''}
                     ${activeTab === 'approved' ? `<button type="button" class="rolling-btn-delete" data-item-id="${item.id}" title="Permanently delete from rolling backorders" style="font-size: 9px; padding: 2px 6px; background: #18181b; color: #ffffff; border: 1px solid #18181b; border-radius: 2px; cursor: pointer; font-weight: 700;">🗑 Delete</button>` : ''}
                     <button type="button" class="rolling-btn-right" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e; border-radius: 2px; cursor: pointer; font-weight: 700;">${activeTab === 'pending' ? 'Approve →' : (activeTab === 'approved' ? 'Order →' : 'Restore →')}</button>
                   </div>
@@ -5175,6 +5176,16 @@ class OrdersView {
         const handlePermanentDelete = async (item) => {
           await fetch(`/api/billing/orders/rolling-list/${item.id}?permanent=1`, { method: 'DELETE' });
           if (window.showNotification) window.showNotification(`Deleted ${item.product_name} from rolling backorders`, 'info', { app: 'Billing', title: 'Rolling Backorders' });
+          await fetchAndRender();
+        };
+
+        const handleAdjustedClose = async (item) => {
+          await fetch(`/api/billing/orders/rolling-list/${item.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: 'adjusted', cancel_note: 'Adjusted in bill / Closed (no backorder)' })
+          });
+          if (window.showNotification) window.showNotification(`Marked ${item.product_name} as Adjusted / Closed`, 'info', { app: 'Billing', title: 'Rolling Backorders' });
           await fetchAndRender();
         };
 
@@ -5246,6 +5257,10 @@ class OrdersView {
           card.querySelector('.rolling-btn-left')?.addEventListener('click', (e) => {
             e.stopPropagation();
             handleSwipeLeft(item);
+          });
+          card.querySelector('.rolling-btn-adjusted')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            handleAdjustedClose(item);
           });
           card.querySelector('.rolling-btn-delete')?.addEventListener('click', (e) => {
             e.stopPropagation();

@@ -1308,7 +1308,7 @@ module.exports = function (db) {
           CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
           FROM customer_rolling_items cri
           LEFT JOIN order_items oi ON cri.source_order_item_id = oi.id
-          WHERE cri.customer_id = ? AND cri.status IN('completed', 'removed')
+          WHERE cri.customer_id = ? AND cri.status IN('completed', 'removed', 'adjusted')
           ORDER BY cri.updated_at DESC, cri.id DESC
           LIMIT 40
           `).all(customerId).map(enrichWithSubsequentOrders);
@@ -1419,14 +1419,17 @@ module.exports = function (db) {
         }
 
         const { status, quantity, reason, cancel_note } = req.body || {};
-        const nextStatus = ['pending', 'approved', 'completed', 'removed'].includes(status) ? status : existing.status;
+        const nextStatus = ['pending', 'approved', 'completed', 'removed', 'adjusted'].includes(status) ? status : existing.status;
         const nextQty = quantity !== undefined ? Math.max(0.01, Number(quantity) || 1) : existing.quantity;
         const nextReason = reason !== undefined ? String(reason).trim() : existing.reason;
 
         let nextNotes = parseNotesHistory(existing.notes_history);
-        if (nextStatus === 'removed' && existing.status !== 'removed') {
+        if ((nextStatus === 'removed' || nextStatus === 'adjusted') && existing.status !== nextStatus) {
+          const defaultMsg = nextStatus === 'adjusted'
+            ? 'Adjusted in bill / Closed (no backorder)'
+            : 'Cancelled from rolling list';
           nextNotes.push({
-            text: String(cancel_note || 'Cancelled from rolling list').trim(),
+            text: String(cancel_note || defaultMsg).trim(),
             timestamp: new Date().toISOString(),
             author: req.user?.full_name || req.user?.username || 'User'
           });
