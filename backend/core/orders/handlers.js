@@ -1125,7 +1125,16 @@ module.exports = function (db) {
               subsequentStatus = 'ordered_pending';
             } else if (subsequentDeliveredQty > 0) {
               subsequentStatus = 'partial';
+            } else if (subsequentOrderedQty > 0) {
+              subsequentStatus = 'reordered_undelivered';
             }
+          }
+
+          let subsequentQtyComparison = 'none';
+          if (subsequentOrderedQty > 0 && requiredQty > 0) {
+            if (subsequentOrderedQty > requiredQty) subsequentQtyComparison = 'more';
+            else if (subsequentOrderedQty < requiredQty) subsequentQtyComparison = 'less';
+            else subsequentQtyComparison = 'equal';
           }
 
           return {
@@ -1134,6 +1143,7 @@ module.exports = function (db) {
             notes_history: parseNotesHistory(row.notes_history),
             subsequent_orders: matchingSubsequent,
             subsequent_status: subsequentStatus,
+            subsequent_qty_comparison: subsequentQtyComparison,
             subsequent_ordered_qty: subsequentOrderedQty,
             subsequent_delivered_qty: subsequentDeliveredQty,
             in_process_qty: inProcessQty,

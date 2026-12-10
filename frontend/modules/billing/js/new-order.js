@@ -5025,13 +5025,24 @@ class OrdersView {
               return `<span class="rolling-source-order-link" data-order-id="${so.order_id || ''}" data-order-number="${soNum}" title="Double-click to open #${soNum}" style="cursor: pointer; text-decoration: underline dotted; font-weight: 800;">#${soNum}</span>${soDate ? ` (${soDate})` : ''} [Ord ${so.ordered_qty}/Del ${so.delivered_qty}]`;
             }).join(', ');
 
-            let bg = '#eff6ff', border = '#93c5fd', color = '#1e40af', title = `⏳ ALREADY ORDERED / UNDER PROCESS (Qty: ${item.in_process_qty || item.subsequent_ordered_qty})`;
+            const qtyCompText = item.subsequent_qty_comparison === 'more'
+              ? `MORE qty (${item.subsequent_ordered_qty} vs ${item.quantity})`
+              : (item.subsequent_qty_comparison === 'less'
+                ? `LESS qty (${item.subsequent_ordered_qty} vs ${item.quantity})`
+                : (item.subsequent_qty_comparison === 'equal'
+                  ? `SAME qty (${item.subsequent_ordered_qty})`
+                  : `Qty: ${item.subsequent_ordered_qty}`));
+
+            let bg = '#eff6ff', border = '#93c5fd', color = '#1e40af', title = `⏳ ORDERED AFTERWARDS in ${qtyCompText} — UNDER PROCESS`;
             if (item.subsequent_status === 'fulfilled') {
               bg = '#dcfce7'; border = '#22c55e'; color = '#15803d';
-              title = `✓ ORDERED AFTERWARDS & FULLY FULFILLED (Del: ${item.subsequent_delivered_qty})`;
+              title = `✓ ORDERED AFTERWARDS in ${qtyCompText} & FULLY FULFILLED (Del: ${item.subsequent_delivered_qty})`;
             } else if (item.subsequent_status === 'partial') {
               bg = '#fef3c7'; border = '#f59e0b'; color = '#b45309';
-              title = `◐ ORDERED AFTERWARDS (PARTIAL: ${item.subsequent_delivered_qty} Del · Net Remaining: ${item.net_remaining_qty})`;
+              title = `◐ ORDERED AFTERWARDS in ${qtyCompText} (PARTIAL: ${item.subsequent_delivered_qty} Del · Net Remaining: ${item.net_remaining_qty})`;
+            } else if (item.subsequent_status === 'reordered_undelivered') {
+              bg = '#fef2f2'; border = '#fca5a5'; color = '#b91c1c';
+              title = `✕ ORDERED AFTERWARDS in ${qtyCompText} — ALSO UNDELIVERED (Del: 0)`;
             }
 
             subsequentHtml = `
