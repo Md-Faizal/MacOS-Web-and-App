@@ -4920,7 +4920,31 @@ class OrdersView {
       let pendingItems = [];
       let approvedItems = [];
       let historyItems = [];
+      let orderMetaMap = {};
       if (!this.rollingOrderQueue[customerId]) this.rollingOrderQueue[customerId] = [];
+
+      const renderOrderMetaInline = (orderNum, orderId = '') => {
+        const meta = (orderNum && orderMetaMap[orderNum]) || (orderId && orderMetaMap[String(orderId)]) || null;
+        const resolvedId = meta?.order_id || orderId || '';
+        const displayOrd = Utils.escapeHtml(meta?.order_number || orderNum || `ORD-${resolvedId}`);
+        const ordLink = `<span class="rolling-source-order-link" data-order-id="${resolvedId}" data-order-number="${displayOrd}" title="Click to open #${displayOrd}" style="cursor: pointer; text-decoration: underline; font-weight: 800; color: #18181b;">#${displayOrd}</span>`;
+        if (!meta) return ordLink;
+
+        const parts = [];
+        if (meta.order_date) parts.push(`Ord: ${Utils.escapeHtml(Utils.formatDate(meta.order_date))}`);
+        if (meta.delivery_date) parts.push(`Del: ${Utils.escapeHtml(Utils.formatDate(meta.delivery_date))}`);
+        if (meta.invoice_display_no || meta.bill_reference) {
+          const invDisp = Utils.escapeHtml(meta.invoice_display_no || meta.bill_reference);
+          const invTarget = Utils.escapeHtml(meta.invoice_id || meta.invoice_no || meta.bill_reference);
+          parts.push(`Inv: <span class="rolling-invoice-link" data-invoice-id="${invTarget}" title="Click to open invoice ${invDisp}" style="cursor: pointer; text-decoration: underline; font-weight: 800; color: #0369a1;">${invDisp}</span>`);
+        }
+        return parts.length > 0 ? `${ordLink} <span style="color: #52525b;">(${parts.join(' · ')})</span>` : ordLink;
+      };
+
+      const formatNoteTextWithLinks = (text) => {
+        const escaped = Utils.escapeHtml(text || '');
+        return escaped.replace(/#(ORD-[A-Za-z0-9-]+)/gi, (_, ordNum) => renderOrderMetaInline(ordNum));
+      };
 
       const formatNoteTimestamp = (iso) => {
         if (!iso) return '';
@@ -4999,7 +5023,7 @@ class OrdersView {
             : (activeTab === 'approved' ? '✕ CANCEL' : '✕ DELETE');
 
           const sourceBadge = item.source_order_number
-            ? `<span class="rolling-source-order-link" data-order-id="${item.source_order_id || ''}" data-order-number="${Utils.escapeHtml(item.source_order_number)}" title="Double-click to open order #${Utils.escapeHtml(item.source_order_number)}" style="font-size: 9px; padding: 1px 5px; background: #e4e4e7; color: #18181b; border: 1px solid #a1a1aa; border-radius: 2px; cursor: pointer; font-weight: 700; text-decoration: underline dotted;">From #${Utils.escapeHtml(item.source_order_number)}</span>`
+            ? `<span style="font-size: 9px; padding: 1px 5px; background: #e4e4e7; color: #18181b; border: 1px solid #a1a1aa; border-radius: 2px; font-weight: 700;">From ${renderOrderMetaInline(item.source_order_number, item.source_order_id)}</span>`
             : '<span style="font-size: 9px; padding: 1px 4px; background: #dbeafe; color: #1e40af; border-radius: 2px;">Manual</span>';
 
           const statusTag = activeTab === 'approved'
@@ -5056,9 +5080,9 @@ class OrdersView {
           const notesHtml = notes.length > 0 ? `
             <div style="margin-top: 6px; padding: 5px 7px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 2px; display: flex; flex-direction: column; gap: 3px;">
               ${notes.map(n => `
-                <div style="font-size: 9px; color: #27272a; line-height: 1.35;">
+                <div style="font-size: 9px; color: #27272a; line-height: 1.4;">
                   <span style="color: #71717a; font-weight: 700;">[${Utils.escapeHtml(formatNoteTimestamp(n.timestamp))}]</span>
-                  <span>${Utils.escapeHtml(n.text)}</span>
+                  <span>${formatNoteTextWithLinks(n.text)}</span>
                 </div>
               `).join('')}
             </div>
@@ -5155,7 +5179,7 @@ class OrdersView {
         };
 
         body.querySelectorAll('.rolling-source-order-link').forEach(link => {
-          link.addEventListener('dblclick', (e) => {
+          const openOrderHandler = (e) => {
             e.stopPropagation();
             const oid = link.dataset.orderId;
             const onum = link.dataset.orderNumber;
@@ -5167,6 +5191,20 @@ class OrdersView {
             if (resolvedId) {
               closeModal();
               this.viewOrder(resolvedId);
+            }
+          };
+          link.addEventListener('click', openOrderHandler);
+          link.addEventListener('dblclick', openOrderHandler);
+        });
+
+        body.querySelectorAll('.rolling-invoice-link').forEach(link => {
+          link.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const invId = link.dataset.invoiceId;
+            const app = window.currentBillingApp || this.billingApp;
+            if (invId && app && typeof app.viewBill === 'function') {
+              closeModal();
+              app.viewBill(invId);
             }
           });
         });
@@ -5225,7 +5263,7 @@ class OrdersView {
           let isHorizontal = null;
 
           const onPointerDown = (e) => {
-            if (e.target.closest('button, input, select, .rolling-source-order-link')) return;
+            if (e.target.closest('button, input, select, .rolling-source-order-link, .rolling-invoice-link')) return;
             startX = e.clientX;
             startY = e.clientY;
             currentDx = 0;
@@ -5280,6 +5318,7 @@ class OrdersView {
           pendingItems = Array.isArray(data.items) ? data.items : [];
           approvedItems = Array.isArray(data.approved) ? data.approved : [];
           historyItems = Array.isArray(data.history) ? data.history : [];
+          orderMetaMap = (data.order_meta && typeof data.order_meta === 'object') ? data.order_meta : {};
           this.rollingListCounts[customerId] = pendingItems.length + approvedItems.length;
           await this.loadRollingListCounts();
           renderList();
