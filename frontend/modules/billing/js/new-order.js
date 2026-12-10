@@ -2009,10 +2009,6 @@ class OrdersView {
       const mergedMap = new Map();
       const addMerged = (item, fromRolling = false) => {
         if (!item) return;
-        const key = item.id && fromRolling
-          ? `rolling:${item.id}`
-          : `prod:${item.product_id || ''}|${item.variant_id || ''}|${String(item.product_name || '').trim().toLowerCase()}`;
-        if (mergedMap.has(key)) return;
 
         const matchedProd = (this.products || []).find(p =>
           (item.product_id && String(p.id) === String(item.product_id)) ||
@@ -2034,7 +2030,11 @@ class OrdersView {
           matchedVariant = variants[0];
         }
 
+        const resolvedProductId = item.product_id || matchedProd?.id || null;
         const resolvedVariantId = item.variant_id || matchedVariant?.id || null;
+        const prodNameForKey = item.product_name || matchedProd?.name || 'Product';
+        const key = `prod:${resolvedProductId || ''}|${resolvedVariantId || ''}|${String(prodNameForKey).trim().toLowerCase()}`;
+        if (mergedMap.has(key)) return;
         const prodBatches = Array.isArray(matchedProd?.batches) ? matchedProd.batches : [];
         const variantBatches = Array.isArray(matchedVariant?.batches) && matchedVariant.batches.length
           ? matchedVariant.batches
