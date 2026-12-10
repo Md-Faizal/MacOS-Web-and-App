@@ -48,8 +48,11 @@ function createTestDatabase() {
       quantity REAL,
       received_quantity REAL,
       unit_price REAL,
-      line_total REAL
+      line_total REAL,
+      plant_status TEXT,
+      plant_notes TEXT
     );
+    CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, invoice_no TEXT, reference_no TEXT);
     CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT);
     CREATE TABLE variants (id INTEGER PRIMARY KEY, pack_size_value TEXT, pack_size_type TEXT);
     CREATE TABLE batches (id INTEGER PRIMARY KEY, batch_no TEXT, mrp REAL, exp_date TEXT);
@@ -144,6 +147,102 @@ test('persists dispatch details and prevents duplicate invoice references', asyn
     }), defaultCasesOrder);
     assert.equal(defaultCasesOrder.statusCode, 201);
     assert.equal(defaultCasesOrder.body.cases, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test('rolling backorders sync, consolidate, track subsequent orders, handle adjusted close, and clean up on delete', async () => {
+  const db = createTestDatabase();
+  try {
+    db.prepare(`INSERT INTO contacts (id, created_by_user_id) VALUES (9, 1)`).run();
+    db.prepare(`INSERT INTO products (id, name) VALUES (1, 'ASWAGANDHARISTA'), (2, 'MAHA YOGARAJA'), (3, 'CHANDRAODAYA')`).run();
+    db.prepare(`INSERT INTO variants (id, pack_size_value, pack_size_type) VALUES (10, '450.0', 'ML'), (20, '100.0', 'GM'), (30, '16.0', 'TAB')`).run();
+    const handlers = createOrderHandlers(db);
+
+    // Order 1 (completed): Product 1 partial (5 ord, 4 del -> 1 short), Product 2 OOS (22 ord, 0 del), Product 3 partial (10 ord, 5 del)
+    const ord1 = responseRecorder();
+    await handlers.createOrder(request({
+      customer_id: 9,
+      order_number: 'ORD-260028',
+      current_stage: 'stage3',
+      status: 'complete',
+      order_date: '2026-09-21T10:00:00Z',
+      items: [
+        { product_id: 1, variant_id: 10, qty: 5, received_quantity: 4, price: 100 },
+        { product_id: 2, variant_id: 20, qty: 22, received_quantity: 0, price: 50 },
+        { product_id: 3, variant_id: 30, qty: 10, received_quantity: 5, price: 80 }
+      ]
+    }), ord1);
+    assert.equal(ord1.statusCode, 201);
+
+    // Order 2 (completed): Product 1 re-ordered and undelivered again (2 ord, 0 del), Product 3 fulfilled (5 ord, 5 del)
+    const ord2 = responseRecorder();
+    await handlers.createOrder(request({
+      customer_id: 9,
+      order_number: 'ORD-260030',
+      current_stage: 'stage3',
+      status: 'complete',
+      order_date: '2026-09-23T10:00:00Z',
+      items: [
+        { product_id: 1, variant_id: 10, qty: 2, received_quantity: 0, price: 100 },
+        { product_id: 3, variant_id: 30, qty: 5, received_quantity: 5, price: 80 }
+      ]
+    }), ord2);
+    assert.equal(ord2.statusCode, 201);
+
+    // Order 3 (completed): Product 2 partially fulfilled in less qty (21 ord, 21 del -> net remaining 1)
+    const ord3 = responseRecorder();
+    await handlers.createOrder(request({
+      customer_id: 9,
+      order_number: 'ORD-260037',
+      current_stage: 'stage3',
+      status: 'complete',
+      order_date: '2026-11-10T10:00:00Z',
+      items: [
+        { product_id: 2, variant_id: 20, qty: 21, received_quantity: 21, price: 50 }
+      ]
+    }), ord3);
+    assert.equal(ord3.statusCode, 201);
+
+    // Counts should auto-close Product 3 before modal is even opened -> only 2 pending items (Product 1 consolidated + Product 2)
+    const countsRes = responseRecorder();
+    handlers.getRollingListCounts({ user: { id: 1, role: 'owner' } }, countsRes);
+    assert.equal(countsRes.body.counts[9], 2);
+
+    const listRes = responseRecorder();
+    handlers.getCustomerRollingList({ params: { customerId: '9' }, user: { id: 1, role: 'owner' } }, listRes);
+    assert.equal(listRes.body.items.length, 2);
+    assert.equal(listRes.body.history.length, 1);
+    assert.equal(listRes.body.history[0].product_name, 'CHANDRAODAYA');
+    assert.equal(listRes.body.history[0].status, 'completed');
+
+    const prod1 = listRes.body.items.find(i => i.product_id === 1);
+    assert.equal(prod1.source_order_number, 'ORD-260030');
+    assert.equal(prod1.quantity, 2);
+    assert.equal(prod1.notes_history.length, 2);
+
+    const prod2 = listRes.body.items.find(i => i.product_id === 2);
+    assert.equal(prod2.reason, 'Out of stock');
+    assert.equal(prod2.subsequent_status, 'partial');
+    assert.equal(prod2.subsequent_qty_comparison, 'less');
+    assert.equal(prod2.net_remaining_qty, 1);
+
+    // Mark Product 2 as adjusted -> moves to history
+    const adjRes = responseRecorder();
+    handlers.updateRollingListItem({
+      params: { itemId: String(prod2.id) },
+      body: { status: 'adjusted' },
+      user: { id: 1, role: 'owner', full_name: 'Admin' }
+    }, adjRes);
+    assert.equal(adjRes.body.item.status, 'adjusted');
+
+    // Deleting Order 2 cleans up pending Product 1 linked to it
+    const delRes = responseRecorder();
+    handlers.deleteOrder(request({}, ord2.body.id), delRes);
+    assert.equal(delRes.statusCode, 200);
+    const remainingPending = db.prepare(`SELECT * FROM customer_rolling_items WHERE customer_id = 9 AND status = 'pending'`).all();
+    assert.equal(remainingPending.length, 0);
   } finally {
     db.close();
   }
