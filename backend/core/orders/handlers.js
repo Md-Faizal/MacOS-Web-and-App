@@ -214,51 +214,147 @@ module.exports = function (db) {
         sql += ' AND o.customer_id = ?';
         params.push(customerId);
       }
+      sql += ' ORDER BY COALESCE(o.order_date, o.created_at) ASC, o.id ASC';
 
       const missingRows = db.prepare(sql).all(...params);
-      if (!missingRows.length) return;
+      if (missingRows.length > 0) {
+        const findActiveStmt = db.prepare(`
+          SELECT * FROM customer_rolling_items
+          WHERE customer_id = ?
+            AND status IN ('pending', 'approved')
+            AND (
+              (product_id IS NOT NULL AND ? IS NOT NULL AND product_id = ? AND (variant_id IS NULL OR ? IS NULL OR variant_id = ?))
+              OR (LOWER(TRIM(product_name)) = LOWER(TRIM(?)) AND LOWER(TRIM(COALESCE(pack_label, ''))) = LOWER(TRIM(?)))
+            )
+          ORDER BY CASE WHEN status = 'approved' THEN 0 ELSE 1 END, id DESC
+          LIMIT 1
+        `);
 
-      const insertStmt = db.prepare(`
-        INSERT OR IGNORE INTO customer_rolling_items (
-          customer_id, product_id, variant_id, product_name, pack_label,
-          quantity, ordered_quantity, delivered_quantity, unit_price, reason, notes_history, source_order_id, source_order_item_id, source_order_number, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-      `);
+        const insertStmt = db.prepare(`
+          INSERT OR IGNORE INTO customer_rolling_items (
+            customer_id, product_id, variant_id, product_name, pack_label,
+            quantity, ordered_quantity, delivered_quantity, unit_price, reason, notes_history, source_order_id, source_order_item_id, source_order_number, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+        `);
 
-      const insertAll = db.transaction((rows) => {
-        for (const r of rows) {
-          const orderedQty = Number(r.quantity || 0);
-          const receivedQty = Number(r.received_quantity || 0);
-          const shortfall = Math.max(0, orderedQty - receivedQty);
-          if (shortfall <= 0) continue;
-          const packLabel = r.pack_size_value ? `${r.pack_size_value} ${r.pack_size_type || ''}`.trim() : '';
-          const defaultReason = receivedQty > 0 ? 'Partial stock availability' : 'Out of stock';
-          const reason = (r.plant_notes && String(r.plant_notes).trim()) || defaultReason;
-          const initialNotes = JSON.stringify([{
-            text: `${reason}${receivedQty > 0 ? ` (Delivered ${receivedQty}/${orderedQty})` : ''}`,
-            timestamp: new Date().toISOString(),
-            author: 'System'
-          }]);
-          insertStmt.run(
-            r.customer_id,
-            r.product_id || null,
-            r.variant_id || null,
-            r.product_name || 'Product',
-            packLabel,
-            shortfall,
-            orderedQty,
-            receivedQty,
-            Number(r.unit_price || 0),
-            reason,
-            initialNotes,
-            r.order_id,
-            r.order_item_id,
-            r.order_number || ''
-          );
-        }
-      });
+            const insertAll = db.transaction((rows) => {
+              for (const r of rows) {
+                const orderedQty = Number(r.quantity || 0);
+                const receivedQty = Number(r.received_quantity || 0);
+                const shortfall = Math.max(0, orderedQty - receivedQty);
+                if (shortfall <= 0) continue;
+                const packLabel = r.pack_size_value ? `${r.pack_size_value} ${r.pack_size_type || ''}`.trim() : '';
+                const defaultReason = receivedQty > 0 ? 'Partial stock availability' : 'Out of stock';
+                const reason = (r.plant_notes && String(r.plant_notes).trim()) || defaultReason;
 
-      insertAll(missingRows);
+                const existingActive = findActiveStmt.get(
+                  r.customer_id,
+                  r.product_id || null,
+                  r.product_id || null,
+                  r.variant_id || null,
+                  r.variant_id || null,
+                  r.product_name || 'Product',
+                  packLabel
+                );
+
+                if (existingActive) {
+                  const notes = parseNotesHistory(existingActive.notes_history);
+                  notes.push({
+                    text: `Re-ordered in #${r.order_number || r.order_id} (Ord ${orderedQty}/Del ${receivedQty}) — ${reason}`,
+                    timestamp: new Date().toISOString(),
+                    author: 'System'
+                  });
+                  db.prepare(`
+                UPDATE customer_rolling_items
+                SET quantity = ?, ordered_quantity = ?, delivered_quantity = ?, reason = ?,
+                    notes_history = ?, source_order_id = ?, source_order_item_id = ?, source_order_number = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+              `).run(
+                    shortfall,
+                    orderedQty,
+                    receivedQty,
+                    reason,
+                    JSON.stringify(notes),
+                    r.order_id,
+                    r.order_item_id,
+                    r.order_number || '',
+                    existingActive.id
+                  );
+                } else {
+                  const initialNotes = JSON.stringify([{
+                    text: `${reason}${receivedQty > 0 ? ` (Delivered ${receivedQty}/${orderedQty})` : ''}`,
+                    timestamp: new Date().toISOString(),
+                    author: 'System'
+                  }]);
+                  insertStmt.run(
+                    r.customer_id,
+                    r.product_id || null,
+                    r.variant_id || null,
+                    r.product_name || 'Product',
+                    packLabel,
+                    shortfall,
+                    orderedQty,
+                    receivedQty,
+                    Number(r.unit_price || 0),
+                    reason,
+                    initialNotes,
+                    r.order_id,
+                    r.order_item_id,
+                    r.order_number || ''
+                  );
+                }
+              }
+            });
+
+            insertAll(missingRows);
+          }
+
+          // Consolidate any existing duplicate active rolling items for the same customer + product + pack
+          let dupQuery = `
+        SELECT cri.*, COALESCE(o.order_date, o.created_at, cri.created_at) AS effective_order_date
+        FROM customer_rolling_items cri
+        LEFT JOIN orders o ON cri.source_order_id = o.id
+        WHERE cri.status IN ('pending', 'approved')
+      `;
+          const dupParams = [];
+          if (customerId !== null && customerId !== undefined && customerId !== '') {
+            dupQuery += ' AND cri.customer_id = ?';
+            dupParams.push(customerId);
+          }
+          dupQuery += ' ORDER BY effective_order_date DESC, COALESCE(cri.source_order_id, 0) DESC, cri.id DESC';
+          const activeRows = db.prepare(dupQuery).all(...dupParams);
+          const groups = new Map();
+          for (const row of activeRows) {
+            const key = `${row.customer_id}|${row.product_id || ''}|${row.variant_id || ''}|${String(row.product_name || '').trim().toLowerCase()}|${String(row.pack_label || '').trim().toLowerCase()}`;
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(row);
+          }
+          for (const group of groups.values()) {
+            if (group.length <= 1) continue;
+            // Keep approved over pending, otherwise latest order (already sorted DESC)
+            group.sort((a, b) => {
+              if (a.status === 'approved' && b.status !== 'approved') return -1;
+              if (b.status === 'approved' && a.status !== 'approved') return 1;
+              return 0;
+            });
+            const keeper = group[0];
+            const mergedNotes = parseNotesHistory(keeper.notes_history);
+            for (let i = 1; i < group.length; i++) {
+              const dup = group[i];
+              const dupRef = dup.source_order_number ? `#${dup.source_order_number}` : `item #${dup.id}`;
+              const dupNote = `Earlier backorder ${dupRef} (Ord ${dup.ordered_quantity || dup.quantity}/Del ${dup.delivered_quantity || 0})`;
+              if (!mergedNotes.some(n => String(n.text || '').includes(dupRef))) {
+                mergedNotes.push({
+                  text: dupNote,
+                  timestamp: dup.created_at || new Date().toISOString(),
+                  author: 'System'
+                });
+              }
+              db.prepare(`UPDATE customer_rolling_items SET status = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(dup.id);
+            }
+        db.prepare(`UPDATE customer_rolling_items SET notes_history = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(JSON.stringify(mergedNotes), keeper.id);
+      }
     } catch (err) {
       console.error('[Orders] syncUndeliveredOrderItems error:', err);
     }
@@ -1029,8 +1125,6 @@ module.exports = function (db) {
               subsequentStatus = 'ordered_pending';
             } else if (subsequentDeliveredQty > 0) {
               subsequentStatus = 'partial';
-            } else if (subsequentOrderedQty > 0) {
-              subsequentStatus = 'ordered_pending';
             }
           }
 
@@ -1047,15 +1141,36 @@ module.exports = function (db) {
           };
         };
 
-        const pendingItems = db.prepare(`
+        const pendingItemsRaw = db.prepare(`
           SELECT cri.*,
-                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN cri.ordered_quantity ELSE COALESCE(oi.quantity, 0) END AS ordered_quantity,
-                 CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
+          CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN cri.ordered_quantity ELSE COALESCE(oi.quantity, 0) END AS ordered_quantity,
+          CASE WHEN COALESCE(cri.ordered_quantity, 0) > 0 THEN COALESCE(cri.delivered_quantity, 0) ELSE COALESCE(oi.received_quantity, 0) END AS delivered_quantity
           FROM customer_rolling_items cri
           LEFT JOIN order_items oi ON cri.source_order_item_id = oi.id
           WHERE cri.customer_id = ? AND cri.status = 'pending'
           ORDER BY cri.created_at DESC, cri.id DESC
-        `).all(customerId).map(enrichWithSubsequentOrders);
+          `).all(customerId).map(enrichWithSubsequentOrders);
+
+        const pendingItems = [];
+        for (const item of pendingItemsRaw) {
+          const allSubsequentCompleted = item.subsequent_orders.length > 0 && item.subsequent_orders.every(so => so.current_stage === 'stage3' || so.status === 'complete');
+          if (item.subsequent_status === 'fulfilled' && allSubsequentCompleted) {
+            const notes = parseNotesHistory(item.notes_history);
+            const orderRefs = item.subsequent_orders.map(so => `#${ so.order_number }`).join(', ');
+            notes.push({
+              text: `Auto - closed: fulfilled(${ item.subsequent_delivered_qty }) in ${ orderRefs }`,
+              timestamp: new Date().toISOString(),
+              author: 'System'
+            });
+            db.prepare(`
+              UPDATE customer_rolling_items
+              SET status = 'completed', notes_history = ?, updated_at = CURRENT_TIMESTAMP
+              WHERE id = ?
+          `).run(JSON.stringify(notes), item.id);
+          } else {
+            pendingItems.push(item);
+          }
+        }
 
         const approvedItemsRaw = db.prepare(`
           SELECT cri.*,
@@ -1222,7 +1337,7 @@ module.exports = function (db) {
           UPDATE customer_rolling_items
           SET status = ?, quantity = ?, reason = ?, notes_history = ?, updated_at = CURRENT_TIMESTAMP
           WHERE id = ?
-        `).run(nextStatus, nextQty, nextReason, JSON.stringify(nextNotes), itemId);
+          `).run(nextStatus, nextQty, nextReason, JSON.stringify(nextNotes), itemId);
 
         const updated = db.prepare('SELECT * FROM customer_rolling_items WHERE id = ?').get(itemId);
         res.json({
@@ -1283,7 +1398,7 @@ function generateOrderNumber(db, orderDate = new Date()) {
       FROM orders
       WHERE date(order_date) >= date(?)
         AND date(order_date) <= date(?)
-            `).get(yrStart, yrEnd);
+          `).get(yrStart, yrEnd);
 
     const sequence = (countResult?.count || 0) + 1;
     const sequenceStr = String(sequence).padStart(4, '0');

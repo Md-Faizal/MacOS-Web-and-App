@@ -194,7 +194,7 @@ class OrdersView {
       rollingBtn.style.display = this.selectedCustomerId ? '' : 'none';
       if (this.selectedCustomerId) {
         const count = Number(this.rollingListCounts?.[this.selectedCustomerId] || 0);
-        rollingBtn.textContent = count > 0 ? `📋 ROLLING LIST (${count})` : '📋 ROLLING LIST';
+        rollingBtn.textContent = count > 0 ? `📋 ROLLING BACKORDERS (${count})` : '📋 ROLLING BACKORDERS';
       }
     }
   }
@@ -907,7 +907,7 @@ class OrdersView {
             <button id="ordersStage2Btn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">STAGE 2</button>
             <button id="ordersStage3Btn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">STAGE 3</button>
             <div class="orders-spacer-inline" style="flex: 1;"></div>
-            <button id="customerRollingListBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">📋 ROLLING LIST</button>
+            <button id="customerRollingListBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">📋 ROLLING BACKORDERS</button>
             <button id="plantLinksDashboardBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">📱 ALL PLANT LINKS</button>
             <button id="multiOrderViewBtn" class="orders-view-selected-btn" style="font-size: 11px; padding: 6px 10px; background: #000000; color: #ffffff; border: 2px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 700; display: none;"><span class="orders-btn-desktop-text">◆ VIEW SELECTED</span><span class="orders-btn-mobile-text" style="display: none;">◆ VIEW</span></button>
             <button id="newOrderBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #000000; color: #ffffff; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">+ NEW ORDER</button>
@@ -1484,7 +1484,7 @@ class OrdersView {
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
           <div class="order-status-text" data-customer-id="${customer.id}" style="font-size: 10px; color: ${statusColor}; font-family: 'Courier New', monospace; font-weight: 600;">● ${statusText}</div>
-          <button type="button" class="customer-rolling-list-pill" data-customer-id="${customer.id}" data-customer-name="${safeCustomerNameAttr}" title="Open customer rolling list" style="font-size: 9px; font-weight: 800; font-family: 'Courier New', monospace; padding: 2px 6px; border-radius: 2px; cursor: pointer; border: 1px solid ${rollingCount > 0 ? '#f59e0b' : '#52525b'}; background: ${rollingCount > 0 ? '#78350f' : '#27272a'}; color: ${rollingCount > 0 ? '#fef3c7' : '#d4d4d8'}; white-space: nowrap;">📋 ${rollingCount > 0 ? `ROLLING (${rollingCount})` : 'ROLLING'}</button>
+          <button type="button" class="customer-rolling-list-pill" data-customer-id="${customer.id}" data-customer-name="${safeCustomerNameAttr}" title="Open customer rolling backorders" style="font-size: 9px; font-weight: 800; font-family: 'Courier New', monospace; padding: 2px 6px; border-radius: 2px; cursor: pointer; border: 1px solid ${rollingCount > 0 ? '#f59e0b' : '#52525b'}; background: ${rollingCount > 0 ? '#78350f' : '#27272a'}; color: ${rollingCount > 0 ? '#fef3c7' : '#d4d4d8'}; white-space: nowrap;">📋 ${rollingCount > 0 ? `BACKORDERS (${rollingCount})` : 'BACKORDERS'}</button>
         </div>
       </div>
     `;
@@ -1676,7 +1676,7 @@ class OrdersView {
           <button id="ordersStage2Btn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">STAGE 2</button>
           <button id="ordersStage3Btn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">STAGE 3</button>
           <div class="orders-spacer-inline" style="flex: 1;"></div>
-          <button id="customerRollingListBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">📋 ROLLING LIST</button>
+          <button id="customerRollingListBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">📋 ROLLING BACKORDERS</button>
           <button id="plantLinksDashboardBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">📱 ALL PLANT LINKS</button>
           <button id="multiOrderViewBtn" class="orders-view-selected-btn" style="font-size: 11px; padding: 6px 10px; background: #000000; color: #ffffff; border: 2px solid #000000; border-radius: 2px; cursor: pointer; transition: all 0.15s; font-weight: 700; display: none;"><span class="orders-btn-desktop-text">◆ VIEW SELECTED</span><span class="orders-btn-mobile-text" style="display: none;">◆ VIEW</span></button>
           <button id="newOrderBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #000000; color: #ffffff; cursor: pointer; display: none; border-radius: 2px; transition: all 0.2s;">+ NEW ORDER</button>
@@ -1974,7 +1974,7 @@ class OrdersView {
           }
         }
       } catch (err) {
-        log.warn('Unable to auto-load approved rolling items:', err);
+        log.warn('Unable to auto-load approved backorder items:', err);
       }
 
       const pickLatestBatch = (batchesList) => {
@@ -2055,9 +2055,9 @@ class OrdersView {
           const latestNote = Array.isArray(item.notes_history) && item.notes_history.length > 0
             ? item.notes_history[item.notes_history.length - 1]?.text
             : '';
-          const reasonText = (item.reason || latestNote || 'Rolling item').trim();
+          const reasonText = (item.reason || latestNote || 'Rolling backorder').trim();
           const srcRef = item.source_order_number || item.rolling_source_order || '';
-          rollingNoteLines.push(`• ${prodName}${variantStr ? ` (${variantStr})` : ''} [Rolling${srcRef ? ` #${srcRef}` : ''}]: ${reasonText}`);
+          rollingNoteLines.push(`• ${prodName}${variantStr ? ` (${variantStr})` : ''} [Backorder${srcRef ? ` #${srcRef}` : ''}]: ${reasonText}`);
         }
 
         mergedMap.set(key, {
@@ -2096,9 +2096,9 @@ class OrdersView {
 
       if (readyRollingItems.length > 0 && window.showNotification) {
         window.showNotification(
-          `📋 Auto-populated ${readyRollingItems.length} approved rolling item${readyRollingItems.length === 1 ? '' : 's'}`,
+          `📋 Auto-populated ${readyRollingItems.length} approved backorder item${readyRollingItems.length === 1 ? '' : 's'}`,
           'info',
-          { app: 'Billing', title: 'Rolling List' }
+          { app: 'Billing', title: 'Rolling Backorders' }
         );
       }
 
@@ -3325,7 +3325,7 @@ class OrdersView {
                 <span class="order-item-product-name" data-idx="${idx}" title="Double-click to open in Product List" style="font-weight:600; word-break:break-word; line-height:1.3; cursor:pointer;">${Utils.escapeHtml(item.product_name || 'Unknown')}</span>
                 ${(item.from_rolling_list && item.rolling_marker_visible !== false) ? `
                   <span class="rolling-auto-marker" data-idx="${idx}" style="display:inline-flex; align-items:center; gap:3px; font-size:9px; font-weight:800; color:#15803d; background:#dcfce7; border:1px solid #22c55e; padding:1px 5px; border-radius:2px; white-space:nowrap;">
-                    📋 ROLLING${item.rolling_source_order ? ` #${Utils.escapeHtml(item.rolling_source_order)}` : ''}
+                    📋 BACKORDER${item.rolling_source_order ? ` #${Utils.escapeHtml(item.rolling_source_order)}` : ''}
                     <button type="button" class="dismiss-rolling-marker" data-idx="${idx}" title="Dismiss marker" style="background:none; border:none; color:#15803d; font-weight:900; font-size:10px; cursor:pointer; padding:0 1px; line-height:1;">×</button>
                   </span>
                 ` : ''}
@@ -4850,7 +4850,7 @@ class OrdersView {
         document.querySelectorAll('.customer-rolling-list-pill').forEach(btn => {
           const cid = btn.dataset.customerId;
           const count = Number(this.rollingListCounts[cid] || 0);
-          btn.textContent = count > 0 ? `📋 ROLLING (${count})` : '📋 ROLLING';
+          btn.textContent = count > 0 ? `📋 BACKORDERS (${count})` : '📋 BACKORDERS';
           btn.style.borderColor = count > 0 ? '#f59e0b' : '#52525b';
           btn.style.background = count > 0 ? '#78350f' : '#27272a';
           btn.style.color = count > 0 ? '#fef3c7' : '#d4d4d8';
@@ -4858,7 +4858,7 @@ class OrdersView {
         const rollingBtn = document.getElementById('customerRollingListBtn');
         if (rollingBtn && this.selectedCustomerId) {
           const count = Number(this.rollingListCounts[this.selectedCustomerId] || 0);
-          rollingBtn.textContent = count > 0 ? `📋 ROLLING LIST (${count})` : '📋 ROLLING LIST';
+          rollingBtn.textContent = count > 0 ? `📋 ROLLING BACKORDERS (${count})` : '📋 ROLLING BACKORDERS';
         }
       } catch (err) {
         log.warn('Unable to load rolling list counts:', err);
@@ -4877,14 +4877,14 @@ class OrdersView {
         <div style="width: 100%; max-width: 620px; max-height: 90vh; background: #ffffff; border: 2px solid #000000; border-radius: 4px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 48px rgba(0,0,0,0.35); font-family: 'Courier New', monospace;">
           <div style="padding: 16px 20px; background: #000000; color: #ffffff; display: flex; justify-content: space-between; align-items: start; gap: 12px;">
             <div>
-              <h2 style="margin: 0 0 4px 0; font-size: 16px; font-weight: 900; letter-spacing: 0.4px;">📋 ROLLING LIST — ${Utils.escapeHtml(customerName || 'Customer')}</h2>
+              <h2 style="margin: 0 0 4px 0; font-size: 16px; font-weight: 900; letter-spacing: 0.4px;">📋 ROLLING BACKORDERS — ${Utils.escapeHtml(customerName || 'Customer')}</h2>
               <div id="rollingSwipeHint" style="font-size: 10px; color: #d4d4d8;">← SWIPE LEFT TO REJECT · SWIPE RIGHT TO APPROVE → · DBL-CLICK ORDER # TO OPEN</div>
             </div>
             <button type="button" id="closeRollingModalX" style="background: none; border: none; color: #ffffff; font-size: 20px; cursor: pointer; line-height: 1;">&times;</button>
           </div>
 
           <div style="padding: 12px 16px; background: #f4f4f5; border-bottom: 1px solid #d4d4d8;">
-            <div style="font-size: 10px; font-weight: 800; color: #18181b; margin-bottom: 6px; text-transform: uppercase;">+ Add Product to Approved Rolling List</div>
+            <div style="font-size: 10px; font-weight: 800; color: #18181b; margin-bottom: 6px; text-transform: uppercase;">+ Add Product to Approved Rolling Backorders</div>
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
               <input id="rollingAddProductInput" list="rollingProductsDatalist" placeholder="Product name..." style="flex: 2; min-width: 150px; padding: 6px 8px; font-size: 11px; border: 1px solid #000000; border-radius: 2px; font-family: 'Courier New', monospace;" />
               <datalist id="rollingProductsDatalist">
@@ -4903,7 +4903,7 @@ class OrdersView {
           </div>
 
           <div id="rollingListBody" style="flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; background: #ffffff;">
-            <div style="padding: 24px; text-align: center; font-size: 11px; color: #71717a;">Loading rolling list...</div>
+            <div style="padding: 24px; text-align: center; font-size: 11px; color: #71717a;">Loading rolling backorders...</div>
           </div>
 
           <div style="padding: 12px 16px; border-top: 2px solid #000000; background: #f4f4f5; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -4983,7 +4983,7 @@ class OrdersView {
           const emptyMsg = activeTab === 'pending'
             ? 'No new undelivered items awaiting review.'
             : (activeTab === 'approved'
-              ? 'No approved rolling items. Approve items from Needs Review or add one above.'
+              ? 'No approved rolling backorders. Approve items from Needs Review or add one above.'
               : 'No finished or rejected items yet.');
           body.innerHTML = `<div style="padding: 28px 16px; text-align: center; color: #71717a; font-size: 11px; border: 1px dashed #d4d4d8; border-radius: 2px;">${emptyMsg}</div>`;
           updateFooterCta();
@@ -5084,7 +5084,7 @@ class OrdersView {
                   </div>
                   <div style="display: flex; gap: 4px; flex-wrap: wrap;">
                     <button type="button" class="rolling-btn-left" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #fee2e2; color: #b91c1c; border: 1px solid #ef4444; border-radius: 2px; cursor: pointer; font-weight: 700;">← ${activeTab === 'pending' ? 'Reject' : (activeTab === 'approved' ? 'Cancel' : 'Delete')}</button>
-                    ${activeTab === 'approved' ? `<button type="button" class="rolling-btn-delete" data-item-id="${item.id}" title="Permanently delete from rolling list" style="font-size: 9px; padding: 2px 6px; background: #18181b; color: #ffffff; border: 1px solid #18181b; border-radius: 2px; cursor: pointer; font-weight: 700;">🗑 Delete</button>` : ''}
+                    ${activeTab === 'approved' ? `<button type="button" class="rolling-btn-delete" data-item-id="${item.id}" title="Permanently delete from rolling backorders" style="font-size: 9px; padding: 2px 6px; background: #18181b; color: #ffffff; border: 1px solid #18181b; border-radius: 2px; cursor: pointer; font-weight: 700;">🗑 Delete</button>` : ''}
                     <button type="button" class="rolling-btn-right" data-item-id="${item.id}" style="font-size: 9px; padding: 2px 6px; background: #dcfce7; color: #15803d; border: 1px solid #22c55e; border-radius: 2px; cursor: pointer; font-weight: 700;">${activeTab === 'pending' ? 'Approve →' : (activeTab === 'approved' ? 'Order →' : 'Restore →')}</button>
                   </div>
                 </div>
@@ -5103,7 +5103,7 @@ class OrdersView {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ status: 'approved' })
             });
-            if (window.showNotification) window.showNotification(`Approved ${item.product_name} — will auto-populate in next order`, 'success', { app: 'Billing', title: 'Rolling List' });
+            if (window.showNotification) window.showNotification(`Approved ${item.product_name} — will auto-populate in next order`, 'success', { app: 'Billing', title: 'Rolling Backorders' });
             await fetchAndRender();
           } else if (activeTab === 'approved') {
             closeModal();
@@ -5114,7 +5114,7 @@ class OrdersView {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ status: 'approved' })
             });
-            if (window.showNotification) window.showNotification(`Restored ${item.product_name} to Approved list`, 'info', { app: 'Billing', title: 'Rolling List' });
+            if (window.showNotification) window.showNotification(`Restored ${item.product_name} to Approved list`, 'info', { app: 'Billing', title: 'Rolling Backorders' });
             await fetchAndRender();
           }
         };
@@ -5126,20 +5126,20 @@ class OrdersView {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ status: 'removed', cancel_note: 'Cancelled manually from approved list' })
             });
-            if (window.showNotification) window.showNotification(`Cancelled ${item.product_name} (moved to History)`, 'info', { app: 'Billing', title: 'Rolling List' });
+            if (window.showNotification) window.showNotification(`Cancelled ${item.product_name} (moved to History)`, 'info', { app: 'Billing', title: 'Rolling Backorders' });
           } else {
             const url = activeTab === 'history'
               ? `/api/billing/orders/rolling-list/${item.id}?permanent=1`
               : `/api/billing/orders/rolling-list/${item.id}`;
             await fetch(url, { method: 'DELETE' });
-            if (window.showNotification) window.showNotification(`Removed ${item.product_name} from rolling list`, 'info', { app: 'Billing', title: 'Rolling List' });
+            if (window.showNotification) window.showNotification(`Removed ${item.product_name} from rolling backorders`, 'info', { app: 'Billing', title: 'Rolling Backorders' });
           }
           await fetchAndRender();
         };
 
         const handlePermanentDelete = async (item) => {
           await fetch(`/api/billing/orders/rolling-list/${item.id}?permanent=1`, { method: 'DELETE' });
-          if (window.showNotification) window.showNotification(`Deleted ${item.product_name} from rolling list`, 'info', { app: 'Billing', title: 'Rolling List' });
+          if (window.showNotification) window.showNotification(`Deleted ${item.product_name} from rolling backorders`, 'info', { app: 'Billing', title: 'Rolling Backorders' });
           await fetchAndRender();
         };
 
@@ -5264,7 +5264,7 @@ class OrdersView {
       const fetchAndRender = async () => {
         try {
           const res = await fetch(`/api/billing/orders/rolling-list/${customerId}`);
-          if (!res.ok) throw new Error('Failed to load rolling list');
+          if (!res.ok) throw new Error('Failed to load rolling backorders');
           const data = await res.json();
           pendingItems = Array.isArray(data.items) ? data.items : [];
           approvedItems = Array.isArray(data.approved) ? data.approved : [];
