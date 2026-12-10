@@ -1317,8 +1317,7 @@ module.exports = function (db) {
           success: true,
           items: pendingItems,
           approved: approvedItems,
-          history: historyItems
-            history: historyItems,
+          history: historyItems,
           order_meta: orderMetaMap
         });
       } catch (err) {

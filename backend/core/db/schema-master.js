@@ -727,6 +727,32 @@ CREATE TABLE IF NOT EXISTS order_items (
   FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE
 );
 
+-- Customer Rolling Backorders: tracks undelivered/shortfall items per customer
+CREATE TABLE IF NOT EXISTS customer_rolling_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL,
+  product_id INTEGER,
+  variant_id INTEGER,
+  product_name TEXT NOT NULL,
+  pack_label TEXT,
+  quantity REAL NOT NULL DEFAULT 1,
+  ordered_quantity REAL DEFAULT 0,
+  delivered_quantity REAL DEFAULT 0,
+  unit_price REAL DEFAULT 0,
+  reason TEXT DEFAULT 'Out of stock',
+  notes_history TEXT DEFAULT '[]',
+  source_order_id INTEGER,
+  source_order_item_id INTEGER,
+  source_order_number TEXT,
+  status TEXT DEFAULT 'pending',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (customer_id) REFERENCES contacts(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_rolling_customer_status ON customer_rolling_items(customer_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rolling_source_item ON customer_rolling_items(source_order_item_id) WHERE source_order_item_id IS NOT NULL;
+
 -- Estimates: saved quotations, separate from invoices and ledger records
 CREATE TABLE IF NOT EXISTS estimates (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
