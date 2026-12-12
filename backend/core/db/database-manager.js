@@ -38,6 +38,22 @@ class DatabaseManager {
       
       // 2. Open or create the database
       this.connectDatabase();
+
+      let isReadOnly = process.env.NODE_ROLE === 'standby';
+      if (!isReadOnly && fs.existsSync(this.dbPath)) {
+        try {
+          fs.accessSync(this.dbPath, fs.constants.W_OK);
+        } catch (_) {
+          isReadOnly = true;
+        }
+      }
+
+      if (isReadOnly) {
+        this.db.pragma('foreign_keys = ON');
+        console.log('ℹ️  Standby/read-only replica mode — skipping schema writes and migrations');
+        console.log('✓ Database initialization completed successfully\n');
+        return this.db;
+      }
       
       // 3. Repair any corrupted tables BEFORE enabling FK constraints
       // (old cleanupColumnsMismatch used CREATE TABLE AS SELECT which stripped constraints)
@@ -73,14 +89,25 @@ class DatabaseManager {
    */
   connectDatabase() {
     try {
-      this.db = new Database(this.dbPath, { timeout: 10000 });
-      // ENABLE EXTENDED CONCURRENCY MODES
-      this.db.pragma('journal_mode = WAL');
-      this.db.pragma('synchronous = NORMAL');
+      let isReadOnly = process.env.NODE_ROLE === 'standby';
+      if (!isReadOnly && fs.existsSync(this.dbPath)) {
+        try {
+          fs.accessSync(this.dbPath, fs.constants.W_OK);
+        } catch (_) {
+          isReadOnly = true;
+        }
+      }
+
+      this.db = new Database(this.dbPath, { timeout: 10000, readonly: isReadOnly });
+      // ENABLE EXTENDED CONCURRENCY MODES (skip write pragmas on read-only standby replicas)
+      if (!isReadOnly) {
+        this.db.pragma('journal_mode = WAL');
+        this.db.pragma('synchronous = NORMAL');
+      }
       this.db.pragma('busy_timeout = 10000');
-      
+
       const env = process.env.NODE_ENV || 'development';
-      console.log(`✓ Connected to database: ${this.dbPath} (${env}) [WAL Mode]`);
+      console.log(`✓ Connected to database: ${this.dbPath} (${env}) [${isReadOnly ? 'Read-Only Replica' : 'WAL Mode'}]`);
       return this.db;
     } catch (error) {
       if (error.message && error.message.includes('malformed')) {

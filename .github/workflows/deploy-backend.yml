@@ -229,8 +229,8 @@ jobs:
 
           echo "Step 1: Remote directory permissions and pre-deploy DB snapshot on VM 1..."
           ssh production "
-            sudo chown -R \$(id -u):\$(id -g) $TARGET_DIR 2>/dev/null || true
-            chmod -R u+rwX $TARGET_DIR 2>/dev/null || true
+            find $TARGET_DIR -maxdepth 1 ! -path $TARGET_DIR ! -name 'database-litefs' -exec sudo chown -R \$(id -u):\$(id -g) {} + 2>/dev/null || true
+            find $TARGET_DIR -maxdepth 1 ! -path $TARGET_DIR ! -name 'database-litefs' -exec chmod -R u+rwX {} + 2>/dev/null || true
             mkdir -p $TARGET_DIR/database/backups \
                      $TARGET_DIR/storage/wallpapers/builtin \
                      $TARGET_DIR/storage/wallpapers/marketplace \
@@ -239,7 +239,10 @@ jobs:
                      $TARGET_DIR/storage/android-updates/archive
             chmod -R 777 $TARGET_DIR/database $TARGET_DIR/storage 2>/dev/null || true
             chmod 666 $TARGET_DIR/database/*.db* 2>/dev/null || true
-            if [ -f $TARGET_DIR/database/MacOS.db ] && [ -s $TARGET_DIR/database/MacOS.db ]; then
+            if [ -f $TARGET_DIR/database-litefs/MacOS.db ] && [ -s $TARGET_DIR/database-litefs/MacOS.db ]; then
+              sqlite3 $TARGET_DIR/database-litefs/MacOS.db \".backup '$TARGET_DIR/database/backups/MacOS_backup_${TIMESTAMP}.db'\" 2>/dev/null || true
+              echo 'LiteFS DB pre-deploy snapshot taken'
+            elif [ -f $TARGET_DIR/database/MacOS.db ] && [ -s $TARGET_DIR/database/MacOS.db ]; then
               sqlite3 $TARGET_DIR/database/MacOS.db 'PRAGMA wal_checkpoint(PASSIVE);' 2>/dev/null || true
               cp $TARGET_DIR/database/MacOS.db $TARGET_DIR/database/backups/MacOS_backup_${TIMESTAMP}.db 2>/dev/null || true
               echo 'DB pre-deploy snapshot taken'
@@ -306,8 +309,8 @@ jobs:
 
             echo "Step 1: Remote directory setup on VM 2..."
             ssh vm2 "
-              sudo chown -R \$(id -u):\$(id -g) $TARGET_DIR 2>/dev/null || true
-              chmod -R u+rwX $TARGET_DIR 2>/dev/null || true
+              find $TARGET_DIR -maxdepth 1 ! -path $TARGET_DIR ! -name 'database-litefs' -exec sudo chown -R \$(id -u):\$(id -g) {} + 2>/dev/null || true
+              find $TARGET_DIR -maxdepth 1 ! -path $TARGET_DIR ! -name 'database-litefs' -exec chmod -R u+rwX {} + 2>/dev/null || true
               mkdir -p $TARGET_DIR/database/backups \
                        $TARGET_DIR/storage/wallpapers/builtin \
                        $TARGET_DIR/storage/wallpapers/marketplace \
@@ -319,7 +322,9 @@ jobs:
                        $TARGET_DIR/CloudStorage
               chmod -R 777 $TARGET_DIR/database $TARGET_DIR/storage 2>/dev/null || true
               chmod 666 $TARGET_DIR/database/*.db* 2>/dev/null || true
-              if [ -f $TARGET_DIR/database/MacOS.db ] && [ -s $TARGET_DIR/database/MacOS.db ]; then
+              if [ -f $TARGET_DIR/database-litefs/MacOS.db ] && [ -s $TARGET_DIR/database-litefs/MacOS.db ]; then
+                sqlite3 $TARGET_DIR/database-litefs/MacOS.db \".backup '$TARGET_DIR/database/backups/MacOS_backup_${TIMESTAMP}.db'\" 2>/dev/null || true
+              elif [ -f $TARGET_DIR/database/MacOS.db ] && [ -s $TARGET_DIR/database/MacOS.db ]; then
                 sqlite3 $TARGET_DIR/database/MacOS.db 'PRAGMA wal_checkpoint(PASSIVE);' 2>/dev/null || true
                 cp $TARGET_DIR/database/MacOS.db $TARGET_DIR/database/backups/MacOS_backup_${TIMESTAMP}.db 2>/dev/null || true
               fi

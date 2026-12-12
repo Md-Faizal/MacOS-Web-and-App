@@ -116,8 +116,26 @@ chmod -R 777 database storage logs backend/uploads CloudStorage Wallpapers 2>/de
 chmod 666 database/*.db* 2>/dev/null || true
 chmod -R 755 tools 2>/dev/null || true
 
-# DB Safety Check: Verify database exists and is non-empty (NEVER overwrite — DB is managed via Docker volume)
-if [ ! -f "database/MacOS.db" ] || [ ! -s "database/MacOS.db" ]; then
+# DB Safety Check: If LiteFS is configured, ensure the FUSE mount is active before starting containers
+DB_PATH_VAL=""
+if [ -f .env ]; then
+    DB_PATH_VAL=$(grep -E '^DB_PATH=' .env | tail -n1 | cut -d'=' -f2- | tr -d '\r"'\''')
+fi
+if echo "$DB_PATH_VAL" | grep -q "database-litefs"; then
+    if ! mountpoint -q database-litefs 2>/dev/null; then
+        echo "⚠️  LiteFS FUSE mount not active on database-litefs. Starting litefs.service..."
+        sudo systemctl start litefs 2>/dev/null || true
+        for _i in $(seq 1 10); do
+            mountpoint -q database-litefs 2>/dev/null && break
+            sleep 1
+        done
+    fi
+    if ! mountpoint -q database-litefs 2>/dev/null || [ ! -s "database-litefs/MacOS.db" ]; then
+        echo "❌ ERROR: database-litefs/MacOS.db is missing or LiteFS is not mounted. Aborting to prevent empty DB creation."
+        exit 1
+    fi
+    echo "✅ LiteFS FUSE mount verified (database-litefs/MacOS.db present)."
+elif [ ! -f "database/MacOS.db" ] || [ ! -s "database/MacOS.db" ]; then
     echo "⚠️  WARNING: database/MacOS.db is missing or empty on host."
     echo "   The database is a Docker bind-mount volume — it must be managed separately."
     echo "   To restore: copy a backup to database/MacOS.db and re-run deploy."

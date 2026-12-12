@@ -4,8 +4,8 @@ set -euo pipefail
 NGINX_UPSTREAM_CONF="${NGINX_UPSTREAM_CONF:-/etc/nginx/conf.d/upstream_macos.conf}"
 BLUE_PORT="${BLUE_PORT:-3001}"
 GREEN_PORT="${GREEN_PORT:-3004}"
-CHECK_TIMEOUT="${CHECK_TIMEOUT:-5}"
-FAILURE_THRESHOLD="${FAILURE_THRESHOLD:-2}"
+CHECK_TIMEOUT="${CHECK_TIMEOUT:-25}"
+FAILURE_THRESHOLD="${FAILURE_THRESHOLD:-4}"
 SUCCESS_THRESHOLD="${SUCCESS_THRESHOLD:-2}"
 COMPOSE_FILE="${COMPOSE_FILE:-/home/ubuntu/MacOS-Production/docker-compose.yml}"
 STATE_DIR="${STATE_DIR:-/tmp/macos-healthwatch}"
@@ -191,6 +191,12 @@ wait_for_slot_healthy() {
 }
 
 main() {
+    exec 9>"$STATE_DIR/healthwatch.lock"
+    if ! flock -n 9; then
+        log "Another healthwatch instance is already running; skipping."
+        exit 0
+    fi
+
     local active_slot standby_slot active_port standby_port
     local active_failures standby_successes
     local heartbeat_age
@@ -236,6 +242,7 @@ main() {
             write_count "$ACTIVE_FAILURES_FILE" 0
             write_count "$STANDBY_SUCCESS_FILE" 0
             switch_nginx_to_slot "$standby_slot"
+            docker compose -f "$COMPOSE_FILE" stop "macos-server-$active_slot" >/dev/null 2>&1 || true
             exit 0
         fi
 
@@ -246,7 +253,7 @@ main() {
     log "Standby slot $standby_slot is unhealthy; attempting recovery on the active slot."
     attempt_recreate_slot "$active_slot"
 
-    if wait_for_slot_healthy "$active_slot" 15; then
+    if wait_for_slot_healthy "$active_slot" 45; then
         write_count "$ACTIVE_FAILURES_FILE" 0
         log "Recovered active slot $active_slot on $active_port."
         exit 0
@@ -255,11 +262,12 @@ main() {
     log "Active slot recovery failed. Attempting to start standby slot $standby_slot..."
     attempt_recreate_slot "$standby_slot"
 
-    if wait_for_slot_healthy "$standby_slot" 15; then
+    if wait_for_slot_healthy "$standby_slot" 45; then
         write_count "$ACTIVE_FAILURES_FILE" 0
         write_count "$STANDBY_SUCCESS_FILE" 0
         log "Standby slot $standby_slot on $standby_port is healthy after recovery; switching traffic."
         switch_nginx_to_slot "$standby_slot"
+        docker compose -f "$COMPOSE_FILE" stop "macos-server-$active_slot" >/dev/null 2>&1 || true
         exit 0
     fi
 
