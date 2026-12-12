@@ -258,6 +258,8 @@ jobs:
             --no-owner --no-group --omit-dir-times \
             --exclude='/database/*.db*' \
             --exclude='/database/backups' \
+            --exclude='/database-litefs' \
+            --exclude='/database-litefs/**' \
             --exclude='/backups' \
             --exclude='/backend/uploads' \
             --exclude='/CloudStorage' \
@@ -328,6 +330,8 @@ jobs:
               --no-owner --no-group --omit-dir-times \
               --exclude='/database/*.db*' \
               --exclude='/database/backups' \
+              --exclude='/database-litefs' \
+              --exclude='/database-litefs/**' \
               --exclude='/backups' \
               --exclude='/backend/uploads' \
               --exclude='/CloudStorage' \
