@@ -754,6 +754,9 @@ app.get('/health', (req, res) => {
     healthy: true,
     ok: true,
     service: 'macos-server',
+    node: require('os').hostname(),
+    nodeRole: process.env.NODE_ROLE || 'primary',
+    slot: process.env.DOCKER_SLOT || (process.env.PORT === '3004' ? 'green' : 'blue'),
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     apis: {

@@ -15,6 +15,7 @@ x-macos-base: &macos-base
     - .env
   volumes:
     - ./database:/app/database
+    - ./database-litefs:/app/database-litefs:rshared
     - ./CloudStorage:/app/CloudStorage
     - ./Wallpapers:/app/Wallpapers
     - ./storage:/app/storage

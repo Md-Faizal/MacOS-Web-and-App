@@ -21,7 +21,7 @@ class BackupManager {
   constructor(db) {
     this.db = db;
     this.backupDir = path.join(process.cwd(), 'database', 'backups');
-    this.dbPath = path.join(process.cwd(), 'database', 'MacOS.db');
+    this.dbPath = process.env.DB_PATH || path.join(process.cwd(), 'database', 'MacOS.db');
     this.intervalHandle = null;
     this.isBackingUp = false;
 

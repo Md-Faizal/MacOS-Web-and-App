@@ -111,17 +111,36 @@ check_slot() {
 switch_nginx_to_slot() {
     local target_slot="$1"
     local target_port
-    target_port="$(get_port_for_slot "$target_slot")"
+    local env_file="/home/ubuntu/MacOS-Production/.env"
+    local node_role="${NODE_ROLE:-}"
+    local primary_upstream="${PRIMARY_UPSTREAM:-}"
+    if [ -f "$env_file" ]; then
+        [ -z "$node_role" ] && node_role=$(grep -E '^NODE_ROLE=' "$env_file" | tail -n1 | cut -d'=' -f2- | tr -d '\r"'\''')
+        [ -z "$primary_upstream" ] && primary_upstream=$(grep -E '^PRIMARY_UPSTREAM=' "$env_file" | tail -n1 | cut -d'=' -f2- | tr -d '\r"'\''')
+    fi
 
-    log "Switching upstream to $target_slot on port $target_port"
+    if [ "$node_role" = "standby" ] && [ -n "$primary_upstream" ]; then
+        log "Standby node detected (NODE_ROLE=standby); keeping upstream pinned to primary $primary_upstream"
+        cat <<EOF > /tmp/upstream_macos.conf
+# Managed by macos-healthwatch.sh (standby pinned to primary)
+upstream macos_backend {
+    server ${primary_upstream} max_fails=2 fail_timeout=5s;
+    keepalive 32;
+}
+EOF
+    else
+        target_port="$(get_port_for_slot "$target_slot")"
 
-    cat <<EOF > /tmp/upstream_macos.conf
+        log "Switching upstream to $target_slot on port $target_port"
+
+        cat <<EOF > /tmp/upstream_macos.conf
 # Managed by macos-healthwatch.sh
 upstream macos_backend {
     server 127.0.0.1:${target_port} max_fails=2 fail_timeout=5s;
     keepalive 32;
 }
 EOF
+    fi
 
     sudo cp /tmp/upstream_macos.conf "$NGINX_UPSTREAM_CONF"
     sudo chmod 644 "$NGINX_UPSTREAM_CONF"

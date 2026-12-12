@@ -180,7 +180,7 @@ class TrafficMonitor {
     // Check DB file info for SQLite layer stats
     let dbSizeBytes = 0;
     try {
-      const dbPath = path.join(__dirname, '../../../database/MacOS.db');
+      const dbPath = process.env.DB_PATH || path.join(__dirname, '../../../database/MacOS.db');
       if (fs.existsSync(dbPath)) {
         dbSizeBytes = fs.statSync(dbPath).size;
       }

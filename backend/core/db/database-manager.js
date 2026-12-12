@@ -21,7 +21,7 @@ class DatabaseManager {
     // Since backend does not compile into dist anymore, path is the same for prod/dev:
     // backend/core/db goes up 3 levels to project root
     const baseDir = path.join(__dirname, '../../../database');
-    this.dbPath = path.join(baseDir, 'MacOS.db');
+    this.dbPath = process.env.DB_PATH || path.join(baseDir, 'MacOS.db');
     this.backupDir = path.join(baseDir, 'backups');
   }
 

@@ -1548,18 +1548,34 @@ function generateOrderNumber(db, orderDate = new Date()) {
     const yrStart = new Date(year, 0, 1).toISOString().split('T')[0];
     const yrEnd = new Date(year, 11, 31, 23, 59, 59, 999).toISOString().split('T')[0];
 
-    // Global count for ALL orders in this calendar year
-    const countResult = db.prepare(`
-      SELECT COUNT(*) as count
+    // Scan existing order numbers in this year (or matching ORD-YY / ORD - YY) to avoid collisions after deletions
+    const rows = db.prepare(`
+      SELECT order_number
       FROM orders
-      WHERE date(order_date) >= date(?)
-        AND date(order_date) <= date(?)
-          `).get(yrStart, yrEnd);
+      WHERE (date(order_date) >= date(?) AND date(order_date) <= date(?))
+         OR REPLACE(order_number, ' ', '') LIKE ?
+    `).all(yrStart, yrEnd, `ORD-${yrShort}%`);
 
-    const sequence = (countResult?.count || 0) + 1;
-    const sequenceStr = String(sequence).padStart(4, '0');
+    let maxSeq = 0;
+    const seqRegex = new RegExp(`^ORD-${yrShort}(\\d+)$`, 'i');
+    for (const row of rows) {
+      const compact = String(row.order_number || '').replace(/\s+/g, '');
+      const match = compact.match(seqRegex);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!Number.isNaN(num) && num > maxSeq) maxSeq = num;
+      }
+    }
 
-    return `ORD - ${yrShort}${sequenceStr} `;
+    let sequence = Math.max(maxSeq, rows.length) + 1;
+    const existsStmt = db.prepare('SELECT 1 FROM orders WHERE order_number = ? LIMIT 1');
+    let candidate = `ORD - ${yrShort}${String(sequence).padStart(4, '0')} `;
+    while (existsStmt.get(candidate)) {
+      sequence += 1;
+      candidate = `ORD - ${yrShort}${String(sequence).padStart(4, '0')} `;
+    }
+
+    return candidate;
   } catch (err) {
     console.error('Error generating order number:', err);
     return `ORD - ${Date.now().toString().slice(-8)} `;
