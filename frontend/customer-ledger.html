@@ -87,9 +87,10 @@
           <input type="month" id="customMonthPicker" class="brutalist-input" style="display: none;">
           <input type="number" id="customYearPicker" class="brutalist-input" style="display: none;" min="2000" max="2100" step="1" placeholder="YYYY">
         </div>
-        <div style="display: flex; gap: 8px;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <button id="downloadStatementBtn" class="brutalist-button" style="font-size: 12px; display: flex; align-items: center; gap: 4px;">📥 DOWNLOAD CSV</button>
-          <button id="printStatementBtn" class="brutalist-button" style="font-size: 12px; display: flex; align-items: center; gap: 4px;">📄 PRINT / SAVE PDF</button>
+          <button id="exportPdfStatementBtn" class="brutalist-button" style="font-size: 12px; display: flex; align-items: center; gap: 4px; background: #1d4ed8; color: #ffffff;">📄 EXPORT INTERACTIVE PDF</button>
+          <button id="printStatementBtn" class="brutalist-button" style="font-size: 12px; display: flex; align-items: center; gap: 4px;">🖨️ PRINT</button>
         </div>
       </div>
 
@@ -226,7 +227,7 @@
       </div>
 
       <!-- UPI & Bank Transfer Payment Section -->
-      <div class="payment-panel-brutalist">
+      <div class="payment-panel-brutalist" id="pay">
         <div class="payment-header">
           <h2>SETTLEMENT & PAYMENT DETAILS</h2>
         </div>

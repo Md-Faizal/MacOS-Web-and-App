@@ -1014,12 +1014,60 @@ function initAdditionalHandlers() {
     });
   }
 
+  // 2b. Export Interactive PDF Button
+  const exportPdfBtn = document.getElementById('exportPdfStatementBtn');
+  if (exportPdfBtn && !exportPdfBtn.dataset.bound) {
+    exportPdfBtn.dataset.bound = "true";
+    exportPdfBtn.addEventListener('click', async () => {
+      if (!rawData) return;
+      sendTelemetryBeacon('EXPORT_PDF');
+      const oldText = exportPdfBtn.textContent;
+      exportPdfBtn.disabled = true;
+      exportPdfBtn.textContent = '⏳ GENERATING PDF...';
+      try {
+        const pathMatch = window.location.pathname.match(/\/(?:ledger|l)\/([a-zA-Z0-9_-]+)/i);
+        const urlParams = new URLSearchParams(window.location.search);
+        const token = rawData?.customer?.ledger_token || rawData?.customer?.token || (pathMatch && pathMatch[1]) || urlParams.get('token') || urlParams.get('t') || urlParams.get('id');
+        if (!token) throw new Error('Missing customer ledger identifier');
+        const params = new URLSearchParams();
+        const timeFilter = document.getElementById('timeFilter')?.value || 'all';
+        params.set('timeFilter', timeFilter);
+        if (timeFilter === 'custom') params.set('customMonth', document.getElementById('customMonthPicker')?.value || '');
+        else if (timeFilter === 'customYear') params.set('customYear', document.getElementById('customYearPicker')?.value || '');
+        const searchVal = document.getElementById('searchInput')?.value?.trim();
+        if (searchVal) params.set('search', searchVal);
+        const response = await fetch(`/api/billing/public/ledger/${encodeURIComponent(token)}/export-pdf?${params.toString()}`);
+        if (!response.ok) {
+          let errMsg = `Failed to export PDF (HTTP ${response.status})`;
+          try { const errData = await response.json(); if (errData?.error) errMsg = errData.error; } catch (_) {}
+          throw new Error(errMsg);
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const safeName = String(rawData.customer?.name || 'Customer').replace(/\s+/g, '_');
+        a.download = `Ledger_${safeName}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        alert('COULD NOT EXPORT INTERACTIVE PDF: ' + err.message);
+      } finally {
+        exportPdfBtn.disabled = false;
+        exportPdfBtn.textContent = oldText;
+      }
+    });
+  }
+
   // 4. Print Statement Button
   const printBtn = document.getElementById('printStatementBtn');
   if (printBtn && !printBtn.dataset.bound) {
     printBtn.dataset.bound = "true";
     printBtn.addEventListener('click', () => {
       sendTelemetryBeacon('PRINT');
+      populatePrintStatementTable();
       window.print();
     });
   }
@@ -1140,15 +1188,18 @@ function updateProgressAndAgeing() {
   document.getElementById('ageingOver30').textContent = formatCurrency(ageingOver30);
 }
 
-// Generate unified chronological statement table for printer output
+// Generate unified chronological statement table for printer output (with Year & Month visual breakpoints)
 function populatePrintStatementTable() {
   const tbody = document.getElementById('printStatementBody');
   if (!tbody || !rawData) return;
 
-  let html = '';
-  // Combine all bills and payments
+  const MONTHS_FULL = [
+    'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
+    'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'
+  ];
+
   const combined = [];
-  rawData.bills.forEach(b => {
+  (rawData.bills || []).forEach(b => {
     combined.push({
       id: b.id,
       date: new Date(b.invoice_date || b.created_at),
@@ -1158,8 +1209,8 @@ function populatePrintStatementTable() {
       credit: 0
     });
   });
-  
-  rawData.payments.forEach(p => {
+
+  (rawData.payments || []).forEach(p => {
     const isCredit = p.type === 'CREDIT_NOTE';
     const amount = parseFloat(isCredit ? p.credit_amount : p.amount);
     combined.push({
@@ -1172,11 +1223,45 @@ function populatePrintStatementTable() {
     });
   });
 
-  // Sort oldest to newest
   combined.sort((a, b) => a.date - b.date);
 
   let runningBalance = parseFloat(rawData.customer.opening_balance || 0);
-  html += `
+  const enriched = combined.map(item => {
+    if (item.type === "BILL") runningBalance += item.debit;
+    else runningBalance -= item.credit;
+    return {
+      ...item,
+      runningBalance,
+      year: item.date.getFullYear(),
+      month: item.date.getMonth()
+    };
+  });
+
+  const yearsMap = new Map();
+  for (const r of enriched) {
+    const y = r.year;
+    const mKey = `${y}-${String(r.month + 1).padStart(2, '0')}`;
+    if (!yearsMap.has(y)) {
+      yearsMap.set(y, { year: y, billsCount: 0, billsTotal: 0, paymentsCount: 0, paymentsTotal: 0, closingBalance: r.runningBalance, months: new Map() });
+    }
+    const yg = yearsMap.get(y);
+    if (!yg.months.has(mKey)) {
+      yg.months.set(mKey, { key: mKey, label: `${MONTHS_FULL[r.month]} ${y}`, billsCount: 0, billsTotal: 0, paymentsCount: 0, paymentsTotal: 0, closingBalance: r.runningBalance, rows: [] });
+    }
+    const mg = yg.months.get(mKey);
+    mg.rows.push(r);
+    if (r.type === 'BILL') {
+      yg.billsCount++; yg.billsTotal += r.debit;
+      mg.billsCount++; mg.billsTotal += r.debit;
+    } else {
+      yg.paymentsCount++; yg.paymentsTotal += r.credit;
+      mg.paymentsCount++; mg.paymentsTotal += r.credit;
+    }
+    yg.closingBalance = r.runningBalance;
+    mg.closingBalance = r.runningBalance;
+  }
+
+  let html = `
     <tr style="border-bottom: 1px solid #000000;">
       <td style="padding: 6px;">-</td>
       <td style="padding: 6px; font-weight: bold;">OPENING BALANCE</td>
@@ -1184,39 +1269,63 @@ function populatePrintStatementTable() {
       <td style="padding: 6px; font-weight: bold; color: var(--text-secondary);">-</td>
       <td style="padding: 6px; text-align: right;">-</td>
       <td style="padding: 6px; text-align: right;">-</td>
-      <td style="padding: 6px; text-align: right; font-weight: bold;">${formatCurrency(runningBalance)}</td>
+      <td style="padding: 6px; text-align: right; font-weight: bold;">${formatCurrency(parseFloat(rawData.customer.opening_balance || 0))}</td>
     </tr>
   `;
 
-  combined.forEach(item => {
-    let settlementTimeInfo = '-';
-    
-    if (item.type === "BILL") {
-      runningBalance += item.debit;
-      const settleInfo = window.settlementMap ? window.settlementMap[item.id] : null;
-      if (settleInfo) {
-        settlementTimeInfo = settleInfo.settled ? `SETTLED IN ${settleInfo.days}D` : `${settleInfo.days}D OUTSTANDING`;
-      }
-    } else {
-      runningBalance -= item.credit;
-      const allocInfo = window.paymentAllocMap ? window.paymentAllocMap[item.id] : null;
-      if (allocInfo) {
-        const percent = Math.min(100, Math.round((allocInfo.allocated / (allocInfo.total || 1)) * 100));
-        settlementTimeInfo = `ALLOCATED (${percent}%)`;
-      }
-    }
-    
+  yearsMap.forEach(yg => {
+    const yNet = yg.billsTotal - yg.paymentsTotal;
     html += `
-      <tr style="border-bottom: 1px solid #e5e7eb; page-break-inside: avoid;">
-        <td style="padding: 6px;">${formatDate(item.date)}</td>
-        <td style="padding: 6px; font-weight: bold;">${item.type}</td>
-        <td style="padding: 6px;">${item.ref}</td>
-        <td style="padding: 6px; font-weight: bold; color: var(--text-secondary); font-size: 9px; text-transform: uppercase;">${settlementTimeInfo}</td>
-        <td style="padding: 6px; text-align: right;">${item.debit > 0 ? formatCurrency(item.debit) : '-'}</td>
-        <td style="padding: 6px; text-align: right;">${item.credit > 0 ? formatCurrency(item.credit) : '-'}</td>
-        <td style="padding: 6px; text-align: right; font-weight: bold;">${formatCurrency(runningBalance)}</td>
+      <tr class="print-year-breakpoint" style="background: #111827; color: #ffffff; border-top: 2px solid #000000; border-bottom: 2px solid #000000;">
+        <td colspan="7" style="padding: 8px 8px; font-weight: 900; font-size: 11px; letter-spacing: 0.6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span>◆ YEAR ${yg.year}</span>
+            <span style="font-size: 10px; font-weight: 700;">BILLS: ${formatCurrency(yg.billsTotal)} (${yg.billsCount}) &nbsp;|&nbsp; PMTS: ${formatCurrency(yg.paymentsTotal)} (${yg.paymentsCount}) &nbsp;|&nbsp; NET: ${formatCurrency(yNet)} &nbsp;|&nbsp; YEAR-END: ${formatCurrency(yg.closingBalance)}</span>
+          </div>
+        </td>
       </tr>
     `;
+
+    yg.months.forEach(mg => {
+      html += `
+        <tr class="print-month-breakpoint" style="background: #e5e7eb; color: #000000; border-top: 1px solid #000000; border-bottom: 1px solid #000000;">
+          <td colspan="7" style="padding: 6px 8px; font-weight: 800; font-size: 10px; border-left: 4px solid #000000;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span>▸ ${mg.label}</span>
+              <span style="font-size: 9px; font-weight: 700;">${mg.billsCount} Bills (${formatCurrency(mg.billsTotal)}) • ${mg.paymentsCount} Pmts (${formatCurrency(mg.paymentsTotal)}) • Month-End: ${formatCurrency(mg.closingBalance)}</span>
+            </div>
+          </td>
+        </tr>
+      `;
+
+      mg.rows.forEach(item => {
+        let settlementTimeInfo = '-';
+        if (item.type === "BILL") {
+          const settleInfo = window.settlementMap ? window.settlementMap[item.id] : null;
+          if (settleInfo) {
+            settlementTimeInfo = settleInfo.settled ? `SETTLED IN ${settleInfo.days}D` : `${settleInfo.days}D OUTSTANDING`;
+          }
+        } else {
+          const allocInfo = window.paymentAllocMap ? window.paymentAllocMap[item.id] : null;
+          if (allocInfo) {
+            const percent = Math.min(100, Math.round((allocInfo.allocated / (allocInfo.total || 1)) * 100));
+            settlementTimeInfo = `ALLOCATED (${percent}%)`;
+          }
+        }
+
+        html += `
+          <tr style="border-bottom: 1px solid #e5e7eb; page-break-inside: avoid;">
+            <td style="padding: 6px;">${formatDate(item.date)}</td>
+            <td style="padding: 6px; font-weight: bold;">${item.type}</td>
+            <td style="padding: 6px;">${item.ref}</td>
+            <td style="padding: 6px; font-weight: bold; color: var(--text-secondary); font-size: 9px; text-transform: uppercase;">${settlementTimeInfo}</td>
+            <td style="padding: 6px; text-align: right;">${item.debit > 0 ? formatCurrency(item.debit) : '-'}</td>
+            <td style="padding: 6px; text-align: right;">${item.credit > 0 ? formatCurrency(item.credit) : '-'}</td>
+            <td style="padding: 6px; text-align: right; font-weight: bold;">${formatCurrency(item.runningBalance)}</td>
+          </tr>
+        `;
+      });
+    });
   });
 
   tbody.innerHTML = html;

@@ -56,6 +56,9 @@ module.exports = function (router, handlers) {
   router.post('/public/track-event', handlers.trackPublicLedgerEvent); // POST /api/billing/public/track-event - Telemetry action beacon
   router.get('/public/customer-items/:token', handlers.getPublicCustomerItems); // GET /api/billing/public/customer-items/:token - Customer purchase history for kiosk & pattern engine
   router.post('/public/kiosk-order', handlers.submitPublicKioskOrder); // POST /api/billing/public/kiosk-order - Submit self-ordering kiosk order
+  router.get('/public/ledger/:customerId/export-pdf', handlers.exportPublicLedgerPDF);
+  router.get('/public/ledger/:token/invoice/:invoiceId.pdf', handlers.getPublicLedgerInvoicePdf);
+  router.get('/public/ledger/:token/payment/:paymentId.pdf', handlers.getPublicLedgerPaymentPdf);
   router.get('/public/ledger/:customerId/tracking', handlers.getLedgerTracking);
   router.get('/ledger/:token/tracking', handlers.getLedgerTracking);
 
@@ -69,6 +72,7 @@ module.exports = function (router, handlers) {
   router.get('/summary', handlers.getBillingSummary); // GET /api/billing/summary - Billing summary
   router.get('/dashboard-metrics', handlers.getDashboardMetrics); // GET /api/billing/dashboard-metrics - Pre-calculated KPIs
   router.get('/ledger/customers', handlers.getLedgerCustomers); // GET /api/billing/ledger/customers - Get customers with ledger balances
+  router.get('/ledger/export-pdf', handlers.exportLedgerPDF); // GET /api/billing/ledger/export-pdf - Export interactive PDF (all or selected customer)
   router.get('/customers/:id/statement', handlers.getCustomerStatement); // GET /api/billing/customers/:id/statement - Customer ledger statement
   router.get('/customer/:id/statement', handlers.getCustomerStatement);  // GET /api/billing/customer/:id/statement - Customer ledger statement alias
   router.get('/settings/app-settings', handlers.getAppSettings); // GET /api/billing/settings/app-settings - Get app settings

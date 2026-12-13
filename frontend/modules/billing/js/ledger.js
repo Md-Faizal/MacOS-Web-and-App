@@ -583,6 +583,16 @@ class LedgerView {
             <button id="ledgerViewBills" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">BILLS</button>
             <button id="ledgerViewPayments" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">PAYMENTS</button>
             <button id="ledgerViewAll" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #000000; color: #ffffff; cursor: pointer; border-radius: 2px; transition: all 0.2s;">BOTH</button>
+            <div id="ledgerAllCustomersActions" style="display: flex; gap: 6px; align-items: center; margin-left: 8px; padding-left: 8px; border-left: 1px solid #cbd5e1; flex-wrap: wrap;">
+              <button id="ledgerAllViewBtn" title="View Consolidated All-Customers Ledger" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #0f172a; background: #ffffff; color: #0f172a; cursor: pointer; border-radius: 2px; white-space: nowrap;">📋 ALL LEDGER VIEW</button>
+              <button id="ledgerAllExportPdfBtn" title="Export Interactive All-Customers Ledger PDF" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #1d4ed8; background: #1d4ed8; color: #ffffff; cursor: pointer; border-radius: 2px; white-space: nowrap;">📄 EXPORT ALL PDF</button>
+              <button id="ledgerAllPrintBtn" title="Print Consolidated All-Customers Ledger" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #0f172a; background: #ffffff; color: #0f172a; cursor: pointer; border-radius: 2px; white-space: nowrap;">🖨️ PRINT ALL</button>
+            </div>
+            <div id="ledgerSelectedCustomerActions" style="display: none; gap: 6px; align-items: center; margin-left: 8px; padding-left: 8px; border-left: 1px solid #cbd5e1; flex-wrap: wrap;">
+              <button id="ledgerCustViewBtn" title="View Selected Customer Statement" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #0f172a; background: #ffffff; color: #0f172a; cursor: pointer; border-radius: 2px; white-space: nowrap;">📋 STATEMENT VIEW</button>
+              <button id="ledgerCustExportPdfBtn" title="Export Selected Customer Interactive PDF" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #1d4ed8; background: #1d4ed8; color: #ffffff; cursor: pointer; border-radius: 2px; white-space: nowrap;">📄 EXPORT PDF</button>
+              <button id="ledgerCustPrintBtn" title="Print Selected Customer Statement" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #0f172a; background: #ffffff; color: #0f172a; cursor: pointer; border-radius: 2px; white-space: nowrap;">🖨️ PRINT</button>
+            </div>
             <div style="flex: 1;"></div>
             <button id="ledgerListViewBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #000000; color: #ffffff; cursor: pointer; border-radius: 2px; transition: all 0.2s;">☰ LIST</button>
             <button id="ledgerTimeViewBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">▬ TIME</button>
@@ -629,6 +639,7 @@ class LedgerView {
 
     // Inject ledger styles
     this.injectLedgerStyles();
+    this.bindLedgerConsolidatedActions();
 
     // Setup LIST button toggle
     this.setupListButtonToggle();
@@ -1154,6 +1165,7 @@ class LedgerView {
   renderLedgerBillsAndPayments(ledgerData, selectedCustomer) {
     // Store the selected customer globally
     window.currentSelectedCustomer = selectedCustomer || null;
+    this.updateLedgerActionButtonsVisibility(window.currentSelectedCustomer);
     
     let billsToShow = [];
     let paymentsToShow = [];
@@ -2751,6 +2763,7 @@ class LedgerView {
 
   showTimelineView(ledgerData) {
     window.currentViewMode = 'timeline';
+    this.updateLedgerActionButtonsVisibility(window.currentSelectedCustomer || null);
     
     // Find the main workspace
     const customerHeader = document.getElementById('ledgerSelectedCustomer');
@@ -3450,6 +3463,387 @@ class LedgerView {
     } catch (error) {
       this.showNotification(`Error: ${error.message}`, 'error');
     }
+  }
+
+  updateLedgerActionButtonsVisibility(selectedCustomer) {
+    const allBox = document.getElementById('ledgerAllCustomersActions');
+    const custBox = document.getElementById('ledgerSelectedCustomerActions');
+    if (allBox) allBox.style.display = selectedCustomer ? 'none' : 'flex';
+    if (custBox) custBox.style.display = selectedCustomer ? 'flex' : 'none';
+  }
+
+  bindLedgerConsolidatedActions() {
+    const bind = (id, fn) => {
+      const el = document.getElementById(id);
+      if (el && !el.dataset.bound) {
+        el.dataset.bound = 'true';
+        el.addEventListener('click', fn);
+      }
+    };
+    bind('ledgerAllViewBtn', () => this.openConsolidatedLedgerModal('all'));
+    bind('ledgerAllExportPdfBtn', () => this.exportConsolidatedLedgerPdf('all', 'ledgerAllExportPdfBtn'));
+    bind('ledgerAllPrintBtn', () => this.printConsolidatedLedger('all'));
+
+    bind('ledgerCustViewBtn', () => this.openConsolidatedLedgerModal('customer'));
+    bind('ledgerCustExportPdfBtn', () => this.exportConsolidatedLedgerPdf('customer', 'ledgerCustExportPdfBtn'));
+    bind('ledgerCustPrintBtn', () => this.printConsolidatedLedger('customer'));
+  }
+
+  getActiveLedgerTimeFilter() {
+    const val = document.getElementById('ledgerDateFilter')?.value || 'all';
+    if (val === 'this-month') return 'month';
+    return val;
+  }
+
+  async exportConsolidatedLedgerPdf(mode, btnId) {
+    const btn = btnId ? document.getElementById(btnId) : null;
+    const oldHtml = btn ? btn.innerHTML : '';
+    try {
+      const ledgerData = window.currentLedgerData || [];
+      const params = new URLSearchParams();
+      params.set('timeFilter', this.getActiveLedgerTimeFilter());
+
+      let fileName = 'Consolidated_All_Customers_Ledger.pdf';
+      if (mode === 'customer') {
+        const selectedName = window.currentSelectedCustomer;
+        if (!selectedName) {
+          this.showNotification('Please select a customer first', 'warning');
+          return;
+        }
+        const custObj = ledgerData.find(c => c.customerName === selectedName);
+        if (custObj && (custObj.customer_id || custObj.customerId)) {
+          params.set('customerId', String(custObj.customer_id || custObj.customerId));
+        } else {
+          params.set('customerName', selectedName);
+        }
+        fileName = `Ledger_${selectedName.replace(/\s+/g, '_')}.pdf`;
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ EXPORTING...';
+      }
+
+      const response = await fetch(`/api/billing/ledger/export-pdf?${params.toString()}`, {
+        credentials: 'same-origin'
+      });
+      if (!response.ok) {
+        let errMsg = `HTTP ${response.status}`;
+        try { const j = await response.json(); if (j?.error) errMsg = j.error; } catch (_) {}
+        throw new Error(errMsg);
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.showNotification(`Exported ${fileName}`, 'success');
+    } catch (error) {
+      this.showNotification(`PDF Export failed: ${error.message}`, 'error');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = oldHtml;
+      }
+    }
+  }
+
+  buildStatementRowsWithBreakpoints(customer) {
+    const MONTHS_FULL = [
+      'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
+      'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'
+    ];
+    const combined = [];
+    (customer.bills || []).forEach(b => {
+      combined.push({
+        id: b.id,
+        date: new Date(b.invoice_date || b.created_at),
+        type: 'BILL',
+        ref: b.invoice_no || `INV-${b.id}`,
+        debit: Number(b.amount ?? b.grand_total ?? b.total_amount ?? 0),
+        credit: 0
+      });
+    });
+    (customer.payments || []).forEach(p => {
+      const isCredit = p.type === 'CREDIT_NOTE';
+      const amt = Number(isCredit ? (p.credit_amount ?? p.amount ?? 0) : (p.amount ?? 0));
+      combined.push({
+        id: p.id,
+        date: new Date(p.payment_date || p.created_at),
+        type: isCredit ? 'CREDIT NOTE' : 'PAYMENT',
+        ref: p.reference_number || 'PMT',
+        debit: 0,
+        credit: amt
+      });
+    });
+    combined.sort((a, b) => a.date - b.date);
+
+    let running = Number(customer.opening_balance || 0);
+    const enriched = combined.map(item => {
+      if (item.type === 'BILL') running += item.debit;
+      else running -= item.credit;
+      return {
+        ...item,
+        runningBalance: running,
+        year: item.date.getFullYear(),
+        month: item.date.getMonth()
+      };
+    });
+
+    const yearsMap = new Map();
+    for (const r of enriched) {
+      const y = r.year;
+      const mKey = `${y}-${String(r.month + 1).padStart(2, '0')}`;
+      if (!yearsMap.has(y)) {
+        yearsMap.set(y, { year: y, billsCount: 0, billsTotal: 0, paymentsCount: 0, paymentsTotal: 0, closingBalance: r.runningBalance, months: new Map() });
+      }
+      const yg = yearsMap.get(y);
+      if (!yg.months.has(mKey)) {
+        yg.months.set(mKey, { key: mKey, label: `${MONTHS_FULL[r.month]} ${y}`, billsCount: 0, billsTotal: 0, paymentsCount: 0, paymentsTotal: 0, closingBalance: r.runningBalance, rows: [] });
+      }
+      const mg = yg.months.get(mKey);
+      mg.rows.push(r);
+      if (r.type === 'BILL') {
+        yg.billsCount++; yg.billsTotal += r.debit;
+        mg.billsCount++; mg.billsTotal += r.debit;
+      } else {
+        yg.paymentsCount++; yg.paymentsTotal += r.credit;
+        mg.paymentsCount++; mg.paymentsTotal += r.credit;
+      }
+      yg.closingBalance = r.runningBalance;
+      mg.closingBalance = r.runningBalance;
+    }
+    return { yearsMap, openingBalance: Number(customer.opening_balance || 0), finalBalance: running };
+  }
+
+  renderStatementTableHtml(customer, { interactive = false } = {}) {
+    const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtDate = (d) => (!d || Number.isNaN(d.getTime())) ? 'N/A' : d.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }).toUpperCase();
+    const { yearsMap, openingBalance } = this.buildStatementRowsWithBreakpoints(customer);
+
+    let rowsHtml = `
+      <tr style="border-bottom: 1px solid #cbd5e1; background: #f8fafc;">
+        <td style="padding: 7px 8px;">-</td>
+        <td style="padding: 7px 8px; font-weight: 700;">OPENING BALANCE</td>
+        <td style="padding: 7px 8px;">-</td>
+        <td style="padding: 7px 8px; text-align: right;">-</td>
+        <td style="padding: 7px 8px; text-align: right;">-</td>
+        <td style="padding: 7px 8px; text-align: right; font-weight: 800;">${fmt(openingBalance)}</td>
+      </tr>
+    `;
+
+    if (yearsMap.size === 0) {
+      rowsHtml += `<tr><td colspan="6" style="padding: 18px; text-align: center; color: #64748b;">No transactions recorded</td></tr>`;
+    }
+
+    yearsMap.forEach(yg => {
+      const yNet = yg.billsTotal - yg.paymentsTotal;
+      rowsHtml += `
+        <tr style="background: #0f172a; color: #ffffff;">
+          <td colspan="6" style="padding: 8px 10px; font-weight: 800; font-size: 11px;">
+            <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
+              <span>◆ YEAR ${yg.year}</span>
+              <span style="font-size: 10px; color: #cbd5e1;">Bills: ${fmt(yg.billsTotal)} (${yg.billsCount}) | Pmts: ${fmt(yg.paymentsTotal)} (${yg.paymentsCount}) | Net: ${fmt(yNet)} | Year-End: ${fmt(yg.closingBalance)}</span>
+            </div>
+          </td>
+        </tr>
+      `;
+
+      yg.months.forEach(mg => {
+        rowsHtml += `
+          <tr style="background: #e2e8f0; color: #0f172a;">
+            <td colspan="6" style="padding: 6px 10px; font-weight: 800; font-size: 10px; border-left: 4px solid #0f172a;">
+              <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
+                <span>▸ ${mg.label}</span>
+                <span>${mg.billsCount} Bills (${fmt(mg.billsTotal)}) • ${mg.paymentsCount} Pmts (${fmt(mg.paymentsTotal)}) • Month-End: ${fmt(mg.closingBalance)}</span>
+              </div>
+            </td>
+          </tr>
+        `;
+
+        mg.rows.forEach((item, idx) => {
+          const refCell = interactive && item.id
+            ? `<button type="button" onclick="window.currentBillingApp && window.currentBillingApp.printDocument('${item.type === 'BILL' ? 'invoice' : 'payment'}', '${item.id}')" style="background: none; border: none; padding: 0; color: #1d4ed8; font-weight: 700; text-decoration: underline; cursor: pointer; font-family: inherit; font-size: inherit;">${item.ref}</button>`
+            : item.ref;
+
+          rowsHtml += `
+            <tr style="border-bottom: 1px solid #e2e8f0; background: ${idx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+              <td style="padding: 6px 8px;">${fmtDate(item.date)}</td>
+              <td style="padding: 6px 8px; font-weight: 700; color: ${item.type === 'BILL' ? '#0f172a' : '#047857'};">${item.type}</td>
+              <td style="padding: 6px 8px;">${refCell}</td>
+              <td style="padding: 6px 8px; text-align: right;">${item.debit > 0 ? fmt(item.debit) : '-'}</td>
+              <td style="padding: 6px 8px; text-align: right; color: #047857;">${item.credit > 0 ? fmt(item.credit) : '-'}</td>
+              <td style="padding: 6px 8px; text-align: right; font-weight: 700;">${fmt(item.runningBalance)}</td>
+            </tr>
+          `;
+        });
+      });
+    });
+
+    return `
+      <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;">
+        <thead>
+          <tr style="background: #1e293b; color: #ffffff; text-align: left;">
+            <th style="padding: 8px;">DATE</th>
+            <th style="padding: 8px;">TYPE</th>
+            <th style="padding: 8px;">REFERENCE</th>
+            <th style="padding: 8px; text-align: right;">DEBIT (SALE)</th>
+            <th style="padding: 8px; text-align: right;">CREDIT (PMT)</th>
+            <th style="padding: 8px; text-align: right;">RUNNING BAL</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+  }
+
+  openConsolidatedLedgerModal(mode) {
+    const ledgerData = window.currentLedgerData || [];
+    const oldModal = document.getElementById('consolidatedLedgerModal');
+    if (oldModal) oldModal.remove();
+
+    const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    let title = 'CONSOLIDATED ALL-CUSTOMERS LEDGER';
+    let bodyHtml = '';
+
+    if (mode === 'customer') {
+      const selectedName = window.currentSelectedCustomer;
+      const customer = ledgerData.find(c => c.customerName === selectedName);
+      if (!customer) {
+        this.showNotification('Please select a customer first', 'warning');
+        return;
+      }
+      title = `LEDGER STATEMENT — ${customer.customerName.toUpperCase()}`;
+      bodyHtml = `
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px;">
+          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">OPENING BALANCE</div><div style="font-size: 16px; font-weight: 900;">${fmt(customer.opening_balance || 0)}</div></div>
+          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL BILLED</div><div style="font-size: 16px; font-weight: 900;">${fmt(customer.total_debit || 0)}</div></div>
+          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL PAYMENTS</div><div style="font-size: 16px; font-weight: 900; color: #047857;">${fmt(customer.total_credit || 0)}</div></div>
+          <div style="padding: 10px; border: 2px solid #0f172a; background: ${(customer.amountDue || 0) > 0 ? '#fef2f2' : '#ecfdf5'};"><div style="font-size: 10px; color: #64748b; font-weight: 700;">OUTSTANDING DUE</div><div style="font-size: 16px; font-weight: 900; color: ${(customer.amountDue || 0) > 0 ? '#b91c1c' : '#047857'};">${fmt(customer.amountDue || 0)}</div></div>
+        </div>
+        <div style="border: 2px solid #0f172a; overflow: auto;">${this.renderStatementTableHtml(customer, { interactive: true })}</div>
+      `;
+    } else {
+      const activeCusts = ledgerData.filter(c => !this.isExcluded(c) && ((c.bills?.length || 0) > 0 || (c.payments?.length || 0) > 0 || Number(c.opening_balance || 0) !== 0));
+      const totalDue = activeCusts.reduce((s, c) => s + Number(c.amountDue || 0), 0);
+      const totalBilled = activeCusts.reduce((s, c) => s + Number(c.total_debit || 0), 0);
+      const totalPaid = activeCusts.reduce((s, c) => s + Number(c.total_credit || 0), 0);
+
+      const sectionsHtml = activeCusts.map(c => `
+        <details style="border: 2px solid #0f172a; margin-bottom: 10px; background: #ffffff;">
+          <summary style="padding: 10px 14px; cursor: pointer; background: #f8fafc; font-weight: 800; font-size: 12px; display: flex; justify-content: space-between; align-items: center;">
+            <span>▸ ${c.customerName} <span style="font-size: 10px; font-weight: 600; color: #64748b;">(${(c.bills || []).length} Bills, ${(c.payments || []).length} Pmts)</span></span>
+            <span style="color: ${(c.amountDue || 0) > 0 ? '#b91c1c' : '#047857'};">Due: ${fmt(c.amountDue || 0)}</span>
+          </summary>
+          <div style="padding: 10px; border-top: 1px solid #cbd5e1; overflow-x: auto;">
+            ${this.renderStatementTableHtml(c, { interactive: true })}
+          </div>
+        </details>
+      `).join('');
+
+      bodyHtml = `
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px;">
+          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">CUSTOMERS</div><div style="font-size: 16px; font-weight: 900;">${activeCusts.length}</div></div>
+          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL BILLED</div><div style="font-size: 16px; font-weight: 900;">${fmt(totalBilled)}</div></div>
+          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL COLLECTED</div><div style="font-size: 16px; font-weight: 900; color: #047857;">${fmt(totalPaid)}</div></div>
+          <div style="padding: 10px; border: 2px solid #0f172a; background: #fef2f2;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL OUTSTANDING</div><div style="font-size: 16px; font-weight: 900; color: #b91c1c;">${fmt(totalDue)}</div></div>
+        </div>
+        <div>${sectionsHtml}</div>
+      `;
+    }
+
+    const modal = document.createElement('div');
+    modal.id = 'consolidatedLedgerModal';
+    modal.style.cssText = 'position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 2147483645; display: flex; align-items: center; justify-content: center; padding: 20px;';
+    modal.innerHTML = `
+      <div style="background: #ffffff; width: min(1100px, 96vw); max-height: 90vh; border: 3px solid #000000; display: flex; flex-direction: column; box-shadow: 8px 8px 0 #000000; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;">
+        <div style="padding: 14px 18px; background: #0f172a; color: #ffffff; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <div style="font-weight: 900; font-size: 13px; letter-spacing: 0.5px;">${title}</div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button id="modalExportPdfBtn" style="padding: 6px 12px; font-size: 11px; font-weight: 700; background: #1d4ed8; color: #ffffff; border: 1px solid #93c5fd; cursor: pointer;">📄 EXPORT INTERACTIVE PDF</button>
+            <button id="modalPrintLedgerBtn" style="padding: 6px 12px; font-size: 11px; font-weight: 700; background: #ffffff; color: #0f172a; border: 1px solid #ffffff; cursor: pointer;">🖨️ PRINT</button>
+            <button id="modalCloseLedgerBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 900; background: #ef4444; color: #ffffff; border: none; cursor: pointer;">✕ CLOSE</button>
+          </div>
+        </div>
+        <div style="padding: 18px; overflow-y: auto; flex: 1;">${bodyHtml}</div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    modal.querySelector('#modalCloseLedgerBtn').onclick = () => modal.remove();
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+    modal.querySelector('#modalExportPdfBtn').onclick = () => this.exportConsolidatedLedgerPdf(mode, 'modalExportPdfBtn');
+    modal.querySelector('#modalPrintLedgerBtn').onclick = () => this.printConsolidatedLedger(mode);
+  }
+
+  printConsolidatedLedger(mode) {
+    const ledgerData = window.currentLedgerData || [];
+    const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const todayStr = new Date().toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }).toUpperCase();
+
+    let title = 'CONSOLIDATED ALL-CUSTOMERS LEDGER';
+    let contentHtml = '';
+
+    if (mode === 'customer') {
+      const selectedName = window.currentSelectedCustomer;
+      const customer = ledgerData.find(c => c.customerName === selectedName);
+      if (!customer) {
+        this.showNotification('Please select a customer first', 'warning');
+        return;
+      }
+      title = `CUSTOMER STATEMENT — ${customer.customerName}`;
+      contentHtml = `
+        <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 14px; border-bottom: 1px solid #000; padding-bottom: 8px;">
+          <span>CUSTOMER: ${customer.customerName}</span>
+          <span>OUTSTANDING DUE: ${fmt(customer.amountDue || 0)}</span>
+          <span>DATE: ${todayStr}</span>
+        </div>
+        ${this.renderStatementTableHtml(customer, { interactive: false })}
+      `;
+    } else {
+      const activeCusts = ledgerData.filter(c => !this.isExcluded(c) && ((c.bills?.length || 0) > 0 || (c.payments?.length || 0) > 0 || Number(c.opening_balance || 0) !== 0));
+      const totalDue = activeCusts.reduce((s, c) => s + Number(c.amountDue || 0), 0);
+      contentHtml = `
+        <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 14px; border-bottom: 1px solid #000; padding-bottom: 8px;">
+          <span>CUSTOMERS: ${activeCusts.length}</span>
+          <span>TOTAL OUTSTANDING: ${fmt(totalDue)}</span>
+          <span>DATE: ${todayStr}</span>
+        </div>
+      ` + activeCusts.map(c => `
+        <div style="margin-bottom: 22px; page-break-inside: avoid;">
+          <div style="background: #000; color: #fff; padding: 6px 10px; font-weight: 800; font-size: 12px; display: flex; justify-content: space-between;">
+            <span>${c.customerName}</span>
+            <span>Due: ${fmt(c.amountDue || 0)}</span>
+          </div>
+          ${this.renderStatementTableHtml(c, { interactive: false })}
+        </div>
+      `).join('');
+    }
+
+    const w = window.open('', '_blank');
+    if (!w) {
+      this.showNotification('Print popup blocked — please allow popups', 'warning');
+      return;
+    }
+    w.document.write(`<!DOCTYPE html><html><head><title>${title}</title><style>
+      body { font-family: sans-serif; padding: 18px; color: #000; }
+      @media print { * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } }
+    </style></head><body>
+      <div style="text-align: center; border-bottom: 3px double #000; padding-bottom: 10px; margin-bottom: 16px;">
+        <h1 style="margin: 0; font-size: 22px; font-weight: 900;">UTKAL CHEMICAL AUSHADHALAYA</h1>
+        <p style="margin: 4px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 1px;">${title}</p>
+      </div>
+      ${contentHtml}
+    </body></html>`);
+    w.document.close();
+    w.focus();
+    setTimeout(() => { w.print(); }, 250);
   }
 
   injectLedgerStyles() {

@@ -2416,6 +2416,273 @@ module.exports = function (db) {
       }
     },
 
+    exportPublicLedgerPDF: async (req, res) => {
+      try {
+        const identifier = req.params.customerId || req.params.token || req.query.token || req.query.id;
+        if (!identifier) {
+          return res.status(400).json({ error: 'Customer identifier is required' });
+        }
+
+        const isAuth = Boolean(req.user);
+        const response = billingDepartment.getCustomerStatement(db, identifier, req.user, {
+          requestId: req.requestId,
+          tokenOnly: !isAuth
+        });
+
+        if (!response.success) {
+          return res.status(response.error?.status || 404).json(response.error || { error: 'Ledger not found or invalid link' });
+        }
+
+        const outData = response.data?.raw || response.data || {};
+        const customer = outData.customer;
+        if (!customer) {
+          return res.status(404).json({ error: 'Customer not found' });
+        }
+
+        if (!customer.ledger_token && customer.id) {
+          customer.ledger_token = getOrCreateCustomerLedgerToken(db, customer.id);
+        }
+
+        const appSettings = {};
+        try {
+          const rows = db.prepare('SELECT setting_key, setting_value FROM app_settings').all();
+          for (const r of rows) appSettings[r.setting_key] = r.setting_value;
+        } catch (_) {}
+
+        const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+        const host = req.get('host');
+        const baseUrl = host ? `${proto}://${host}` : 'https://mac.faizal.uk';
+
+        const { generateCustomerLedgerPdfBuffer } = require('../services/ledger-pdf-generator');
+        const pdfBuffer = await generateCustomerLedgerPdfBuffer({
+          customer,
+          bills: outData.bills || [],
+          payments: outData.payments || [],
+          appSettings,
+          baseUrl,
+          filter: {
+            timeFilter: req.query.timeFilter || 'all',
+            customMonth: req.query.customMonth || '',
+            customYear: req.query.customYear || '',
+            search: req.query.search || ''
+          }
+        });
+
+        const safeName = String(customer.name || 'Customer').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="Ledger_${safeName}.pdf"`);
+        return res.send(pdfBuffer);
+      } catch (error) {
+        console.error('Error exporting public ledger PDF:', error);
+        return res.status(500).json({ error: 'Failed to export ledger PDF' });
+      }
+    },
+
+    getPublicLedgerInvoicePdf: async (req, res) => {
+      try {
+        const { token, invoiceId } = req.params;
+        const { findCustomerByLedgerToken } = require('../../../core/billing/ledger-token');
+        const customer = findCustomerByLedgerToken(db, token);
+        if (!customer) {
+          return res.status(404).json({ error: 'Invalid ledger token' });
+        }
+
+        const inv = db.prepare('SELECT id, invoice_no FROM invoices WHERE id = ? AND customer_id = ?').get(Number(invoiceId), customer.id);
+        if (!inv) {
+          return res.status(404).json({ error: 'Invoice not found for this customer' });
+        }
+
+        const dbPath = getDatabasePath();
+        const pdfPath = await generateInvoicePDF(dbPath, inv.invoice_no, null, 'export');
+        const pdfBuffer = fs.readFileSync(pdfPath);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="Invoice_${inv.invoice_no}.pdf"`);
+        res.send(pdfBuffer);
+        setImmediate(() => {
+          try { if (fs.existsSync(pdfPath)) fs.unlinkSync(pdfPath); } catch (_) {}
+        });
+      } catch (error) {
+        console.error('Error serving public ledger invoice PDF:', error);
+        res.status(500).json({ error: 'Failed to generate invoice PDF' });
+      }
+    },
+
+    getPublicLedgerPaymentPdf: (req, res) => {
+      try {
+        const { token, paymentId } = req.params;
+        const { findCustomerByLedgerToken } = require('../../../core/billing/ledger-token');
+        const customer = findCustomerByLedgerToken(db, token);
+        if (!customer) {
+          return res.status(404).json({ error: 'Invalid ledger token' });
+        }
+
+        const pmt = db.prepare('SELECT id, reference_number FROM payments WHERE id = ? AND customer_id = ?').get(Number(paymentId), customer.id);
+        if (!pmt) {
+          return res.status(404).json({ error: 'Payment not found for this customer' });
+        }
+
+        const dbPath = getDatabasePath();
+        const pdfPath = generatePaymentPDF(dbPath, pmt.id, { export_mode: true });
+        const pdfBuffer = fs.readFileSync(pdfPath);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="Receipt_${pmt.reference_number || pmt.id}.pdf"`);
+        res.send(pdfBuffer);
+        setImmediate(() => {
+          try { if (fs.existsSync(pdfPath)) fs.unlinkSync(pdfPath); } catch (_) {}
+        });
+      } catch (error) {
+        console.error('Error serving public ledger payment PDF:', error);
+        res.status(500).json({ error: 'Failed to generate payment PDF' });
+      }
+    },
+
+    exportLedgerPDF: async (req, res) => {
+      try {
+        const customerId = req.query.customerId || req.query.id;
+        const customerName = req.query.customerName;
+        const appSettings = {};
+        try {
+          const rows = db.prepare('SELECT setting_key, setting_value FROM app_settings').all();
+          for (const r of rows) appSettings[r.setting_key] = r.setting_value;
+        } catch (_) {}
+
+        const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+        const host = req.get('host');
+        const baseUrl = host ? `${proto}://${host}` : 'https://mac.faizal.uk';
+        const filter = {
+          timeFilter: req.query.timeFilter || 'all',
+          customMonth: req.query.customMonth || '',
+          customYear: req.query.customYear || '',
+          search: req.query.search || ''
+        };
+
+        const { generateCustomerLedgerPdfBuffer, generateAllCustomersLedgerPdfBuffer } = require('../services/ledger-pdf-generator');
+
+        // Single-customer export
+        if (customerId || customerName) {
+          let targetId = customerId;
+          if (!targetId && customerName) {
+            const cRow = db.prepare('SELECT id FROM contacts WHERE LOWER(name) = LOWER(?)').get(String(customerName).trim());
+            if (cRow) targetId = String(cRow.id);
+          }
+          if (!targetId) {
+            return res.status(404).json({ error: 'Customer not found' });
+          }
+
+          const response = billingDepartment.getCustomerStatement(db, targetId, req.user, {
+            requestId: req.requestId,
+            tokenOnly: false
+          });
+          if (!response.success) {
+            return res.status(response.error?.status || 404).json(response.error || { error: 'Customer statement not found' });
+          }
+
+          const outData = response.data?.raw || response.data || {};
+          const customer = outData.customer;
+          if (customer && !customer.ledger_token && customer.id) {
+            customer.ledger_token = getOrCreateCustomerLedgerToken(db, customer.id);
+          }
+
+          const pdfBuffer = await generateCustomerLedgerPdfBuffer({
+            customer,
+            bills: outData.bills || [],
+            payments: outData.payments || [],
+            appSettings,
+            baseUrl,
+            filter
+          });
+
+          const safeName = String(customer.name || 'Customer').replace(/[^a-zA-Z0-9_-]+/g, '_');
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader('Content-Disposition', `attachment; filename="Ledger_${safeName}.pdf"`);
+          return res.send(pdfBuffer);
+        }
+
+        // All-customers consolidated export
+        const isWorker = req.user && req.user.role === 'worker';
+        let contacts = [];
+        if (isWorker) {
+          const safeUserId = String(req.user.id || req.user.userId);
+          contacts = db.prepare(`
+            SELECT id, name, phone, email, gstin, opening_balance, exclude_from_stats, ledger_token
+            FROM contacts c
+            WHERE (c.type IS NULL OR LOWER(c.type) = 'customer')
+              AND (
+                c.id IN (SELECT contact_id FROM user_contact_access WHERE user_id = ?)
+                OR c.created_by_user_id IN (SELECT id FROM users WHERE role = 'worker')
+                OR c.created_by_user_id = ?
+              )
+            ORDER BY c.name ASC
+          `).all(safeUserId, safeUserId);
+        } else {
+          contacts = db.prepare(`
+            SELECT id, name, phone, email, gstin, opening_balance, exclude_from_stats, ledger_token
+            FROM contacts
+            WHERE (type IS NULL OR LOWER(type) = 'customer')
+              AND COALESCE(exclude_from_stats, 0) = 0
+            ORDER BY name ASC
+          `).all();
+        }
+
+        const allBills = db.prepare(`
+          SELECT id, customer_id, invoice_no, invoice_date, created_at, grand_total, total_amount
+          FROM invoices
+          ORDER BY COALESCE(invoice_date, created_at) ASC
+        `).all();
+        const allPayments = db.prepare(`
+          SELECT id, customer_id, reference_number, payment_date, created_at, amount, credit_amount, type, payment_medium
+          FROM payments
+          ORDER BY COALESCE(payment_date, created_at) ASC
+        `).all();
+
+        const billsByCust = new Map();
+        for (const b of allBills) {
+          if (!billsByCust.has(b.customer_id)) billsByCust.set(b.customer_id, []);
+          billsByCust.get(b.customer_id).push(b);
+        }
+        const pmtsByCust = new Map();
+        for (const p of allPayments) {
+          if (!pmtsByCust.has(p.customer_id)) pmtsByCust.set(p.customer_id, []);
+          pmtsByCust.get(p.customer_id).push(p);
+        }
+
+        const enrichedCustomers = contacts.map(c => {
+          const cBills = billsByCust.get(c.id) || [];
+          const cPmts = pmtsByCust.get(c.id) || [];
+          const total_debit = cBills.reduce((s, b) => s + Number(b.grand_total ?? b.total_amount ?? 0), 0);
+          const total_credit = cPmts.reduce((s, p) => s + Number(p.type === 'CREDIT_NOTE' ? (p.credit_amount ?? p.amount ?? 0) : (p.amount ?? 0)), 0);
+          const amountDue = Number(c.opening_balance || 0) + total_debit - total_credit;
+          const token = c.ledger_token || getOrCreateCustomerLedgerToken(db, c.id);
+          return {
+            ...c,
+            customer_id: c.id,
+            customerName: c.name,
+            ledger_token: token,
+            bills: cBills,
+            payments: cPmts,
+            total_debit,
+            total_credit,
+            amountDue,
+            status: amountDue > 0 ? 'DUE' : (amountDue < 0 ? 'CREDIT' : 'CLEAR')
+          };
+        }).filter(c => c.bills.length > 0 || c.payments.length > 0 || Number(c.opening_balance || 0) !== 0);
+
+        const pdfBuffer = await generateAllCustomersLedgerPdfBuffer({
+          customers: enrichedCustomers,
+          appSettings,
+          baseUrl,
+          filter
+        });
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', 'attachment; filename="Consolidated_All_Customers_Ledger.pdf"');
+        return res.send(pdfBuffer);
+      } catch (error) {
+        console.error('Error exporting consolidated ledger PDF:', error);
+        return res.status(500).json({ error: 'Failed to export consolidated ledger PDF' });
+      }
+    },
+
     // Server-authoritative Customer Statement of Account endpoint
     trackPublicLedgerEvent: (req, res) => {
       try {
