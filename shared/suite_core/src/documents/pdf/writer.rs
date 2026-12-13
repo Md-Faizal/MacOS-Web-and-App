@@ -7,6 +7,10 @@
 pub enum PdfFont {
     Helvetica,
     HelveticaBold,
+    HelveticaOblique,
+    TimesRoman,
+    TimesBold,
+    TimesItalic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -493,11 +497,19 @@ impl PdfCanvas {
         out
     }
 
-    pub fn draw_string(&mut self, font: PdfFont, size: f64, x: f64, y: f64, text: &str) {
-        let font_tag = match font {
+    fn font_tag(font: PdfFont) -> &'static str {
+        match font {
             PdfFont::Helvetica => "/F1",
             PdfFont::HelveticaBold => "/F2",
-        };
+            PdfFont::HelveticaOblique => "/F5",
+            PdfFont::TimesRoman => "/F6",
+            PdfFont::TimesBold => "/F7",
+            PdfFont::TimesItalic => "/F8",
+        }
+    }
+
+    pub fn draw_string(&mut self, font: PdfFont, size: f64, x: f64, y: f64, text: &str) {
+        let font_tag = Self::font_tag(font);
         let escaped = Self::escape_pdf_text(text);
         self.stream.push_str(&format!(
             "BT {} {:.2} Tf {:.2} {:.2} Td ({}) Tj ET\n",
@@ -514,10 +526,7 @@ impl PdfCanvas {
         text: &str,
         spacing: f64,
     ) {
-        let font_tag = match font {
-            PdfFont::Helvetica => "/F1",
-            PdfFont::HelveticaBold => "/F2",
-        };
+        let font_tag = Self::font_tag(font);
         let escaped = Self::escape_pdf_text(text);
         if spacing.abs() < 0.001 {
             self.stream.push_str(&format!(
@@ -741,7 +750,7 @@ impl PdfCanvas {
         //   16, 18, 20, … = Content stream objects
         //   After all pages: annotation objects
         let num_pages = self.pages.len();
-        let first_page_obj = 15_usize;
+        let first_page_obj = 19_usize;
         // annotation objects start after all page+stream pairs
         let annot_base_id = first_page_obj + num_pages * 2;
 
@@ -762,7 +771,7 @@ impl PdfCanvas {
         // ── Phase 2: build PDF object list ──
         let extra_outline_objs = if has_outlines { 1 + self.outlines.len() } else { 0 };
         let mut objects = Vec::<Vec<u8>>::with_capacity(
-            14 + num_pages * 2 + (next_annot_id - annot_base_id) + self.images.len() + extra_outline_objs,
+            18 + num_pages * 2 + (next_annot_id - annot_base_id) + self.images.len() + extra_outline_objs,
         );
 
         // Obj 1: Catalog
@@ -788,7 +797,9 @@ impl PdfCanvas {
                 .into_bytes(),
         );
 
-        // Obj 3 & 4: Type 1 Fonts
+        // Obj 3..4 + Type 1 Editorial Fonts (15..18 wait — put them cleanly or update offsets)
+        // Let's keep existing obj 1..14 untouched and place F5..F8 right after images/outlines OR before pages!
+        // Updating first_page_obj = 19 is 1 line and keeps all font objects grouped 3..18 cleanly.
         objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec());
         objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".to_vec());
 
@@ -849,6 +860,12 @@ impl PdfCanvas {
         add_true_type_font_objects(&mut objects, &latin_font, 5);
         add_true_type_font_objects(&mut objects, &odia_font, 10);
 
+        // Obj 15..18: Editorial Type 1 Fonts
+        objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>".to_vec());
+        objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>".to_vec());
+        objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>".to_vec());
+        objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic >>".to_vec());
+
         let ext_gstate = "<< \
             /GS_a12 << /Type /ExtGState /ca 0.12 /CA 0.12 >> \
             /GS_a09 << /Type /ExtGState /ca 0.09 /CA 0.09 >> \
@@ -891,7 +908,7 @@ impl PdfCanvas {
 
             objects.push(
                 format!(
-                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.2} {:.2}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 10 0 R >>{xobjects_entry} /ExtGState {ext_gstate} >> /Contents {stream_id} 0 R{annots_entry} >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.2} {:.2}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 10 0 R /F5 15 0 R /F6 16 0 R /F7 17 0 R /F8 18 0 R >>{xobjects_entry} /ExtGState {ext_gstate} >> /Contents {stream_id} 0 R{annots_entry} >>",
                     page.width, page.height
                 )
                 .into_bytes(),
@@ -1068,7 +1085,7 @@ fn char_width(font: PdfFont, c: char) -> f64 {
     }
 
     match font {
-        PdfFont::Helvetica => match c {
+        PdfFont::Helvetica | PdfFont::HelveticaOblique => match c {
             ' ' | '!' | '\'' | ',' | '.' | '/' | ':' | ';' => 278.0,
             '"' => 355.0,
             '#'
@@ -1134,6 +1151,47 @@ fn char_width(font: PdfFont, c: char) -> f64 {
             'm' => 889.0,
             'w' => 778.0,
             _ => 556.0,
+        },
+        PdfFont::TimesRoman | PdfFont::TimesItalic => match c {
+            ' ' | '!' | ',' | '.' | ':' | ';' => 250.0,
+            '\'' | '`' => 180.0,
+            '/' | 'i' | 'j' | 'l' | 't' => 278.0,
+            '(' | ')' | '[' | ']' | 'f' | 'r' | '-' => 333.0,
+            '?' | 's' | 'z' => 444.0,
+            'a' | 'c' | 'e' => 444.0,
+            'b' | 'd' | 'g' | 'h' | 'k' | 'n' | 'o' | 'p' | 'q' | 'u' | 'v' | 'x' | 'y' | '0'..='9' => 500.0,
+            'm' => 778.0,
+            'w' => 722.0,
+            'I' => 333.0,
+            'J' => 389.0,
+            'E' | 'F' | 'L' | 'P' | 'S' | 'T' | 'Z' => 556.0,
+            'B' | 'C' | 'R' => 667.0,
+            'A' | 'D' | 'G' | 'H' | 'K' | 'N' | 'O' | 'Q' | 'U' | 'V' | 'X' | 'Y' => 722.0,
+            'M' => 889.0,
+            'W' => 944.0,
+            '&' => 778.0,
+            '%' => 833.0,
+            _ => 500.0,
+        },
+        PdfFont::TimesBold => match c {
+            ' ' | ',' | '.' | ':' | ';' => 250.0,
+            '!' | '\'' | '/' | 'i' | 'l' => 333.0,
+            '(' | ')' | '[' | ']' | '-' | 'f' | 'j' | 't' => 333.0,
+            'r' | 's' | 'c' | 'e' | 'z' => 444.0,
+            'a' | 'g' | 'v' | 'x' | 'y' | '0'..='9' => 500.0,
+            'b' | 'd' | 'h' | 'k' | 'n' | 'o' | 'p' | 'q' | 'u' => 556.0,
+            'm' => 833.0,
+            'w' => 722.0,
+            'I' => 389.0,
+            'J' => 500.0,
+            'E' | 'F' | 'L' | 'P' | 'S' | 'T' | 'Z' => 611.0,
+            'B' | 'C' | 'K' | 'R' => 722.0,
+            'A' | 'D' | 'G' | 'H' | 'N' | 'O' | 'Q' | 'U' | 'V' | 'X' | 'Y' => 722.0,
+            'M' => 944.0,
+            'W' => 1000.0,
+            '&' => 833.0,
+            '%' => 1000.0,
+            _ => 520.0,
         },
     }
 }
