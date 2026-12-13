@@ -52,7 +52,13 @@ impl PdfColor {
     }
 }
 
-/// A clickable URI link annotation rectangle on a page.
+#[derive(Debug, Clone)]
+pub enum LinkAction {
+    Uri(String),
+    GoTo { page_idx: usize, y: f64 },
+}
+
+/// A clickable link annotation rectangle on a page (URI or internal GoTo).
 #[derive(Debug, Clone)]
 pub struct LinkAnnotation {
     /// Bottom-left x in PDF user space (points from bottom)
@@ -61,7 +67,16 @@ pub struct LinkAnnotation {
     pub y: f64,
     pub width: f64,
     pub height: f64,
-    pub url: String,
+    pub action: LinkAction,
+}
+
+#[derive(Debug, Clone)]
+pub struct OutlineNode {
+    pub title: String,
+    pub page_idx: usize,
+    pub y: f64,
+    pub parent: Option<usize>,
+    pub children: Vec<usize>,
 }
 
 pub struct PdfImage {
@@ -76,6 +91,7 @@ pub struct PdfCanvas {
     stream: String,
     pages: Vec<PdfPage>,
     images: Vec<PdfImage>,
+    outlines: Vec<OutlineNode>,
     current_stroke: PdfColor,
     current_fill: PdfColor,
     current_line_width: f64,
@@ -99,6 +115,7 @@ impl PdfCanvas {
             stream: String::with_capacity(16384),
             pages: Vec::new(),
             images: Vec::new(),
+            outlines: Vec::new(),
             current_stroke: PdfColor::BLACK,
             current_fill: PdfColor::BLACK,
             current_line_width: 1.0,
@@ -113,11 +130,16 @@ impl PdfCanvas {
             stream: String::with_capacity(16384),
             pages: Vec::new(),
             images: Vec::new(),
+            outlines: Vec::new(),
             current_stroke: PdfColor::BLACK,
             current_fill: PdfColor::BLACK,
             current_line_width: 1.0,
             current_annots: Vec::new(),
         }
+    }
+
+    pub fn current_page_index(&self) -> usize {
+        self.pages.len()
     }
 
     pub fn new_page(&mut self) {
@@ -141,8 +163,102 @@ impl PdfCanvas {
                 y,
                 width,
                 height,
-                url: url.to_string(),
+                action: LinkAction::Uri(url.to_string()),
             });
+        }
+    }
+
+    /// Add an internal GoTo link annotation jumping to `(target_page_idx, target_y)`.
+    pub fn add_goto_annotation(&mut self, x: f64, y: f64, width: f64, height: f64, target_page_idx: usize, target_y: f64) {
+        self.current_annots.push(LinkAnnotation {
+            x,
+            y,
+            width,
+            height,
+            action: LinkAction::GoTo {
+                page_idx: target_page_idx,
+                y: target_y,
+            },
+        });
+    }
+
+    /// Add an internal GoTo link annotation on a previously finalized (or active) page index.
+    pub fn add_goto_on_page(&mut self, src_page_idx: usize, x: f64, y: f64, width: f64, height: f64, target_page_idx: usize, target_y: f64) {
+        let annot = LinkAnnotation {
+            x,
+            y,
+            width,
+            height,
+            action: LinkAction::GoTo {
+                page_idx: target_page_idx,
+                y: target_y,
+            },
+        };
+        if src_page_idx < self.pages.len() {
+            self.pages[src_page_idx].annots.push(annot);
+        } else if src_page_idx == self.pages.len() {
+            self.current_annots.push(annot);
+        }
+    }
+
+    /// Add a PDF Outline bookmark node (returns its index for nesting child bookmarks).
+    pub fn add_outline(&mut self, title: &str, page_idx: usize, y: f64, parent: Option<usize>) -> usize {
+        let idx = self.outlines.len();
+        self.outlines.push(OutlineNode {
+            title: title.to_string(),
+            page_idx,
+            y,
+            parent,
+            children: Vec::new(),
+        });
+        if let Some(p_idx) = parent {
+            if p_idx < idx {
+                self.outlines[p_idx].children.push(idx);
+            }
+        }
+        idx
+    }
+
+    /// Execute a closure over every finalized page (0..total_pages) to draw page footers/stamps.
+    pub fn stamp_pages<F>(&mut self, mut draw_fn: F)
+    where
+        F: FnMut(&mut PdfCanvas, usize, usize),
+    {
+        // Temporarily move active page into self.pages so all pages are uniform
+        let prev_w = self.width;
+        let prev_h = self.height;
+        self.pages.push(PdfPage {
+            stream: std::mem::take(&mut self.stream),
+            width: self.width,
+            height: self.height,
+            annots: std::mem::take(&mut self.current_annots),
+        });
+        let total = self.pages.len();
+        for idx in 0..total {
+            let page = &mut self.pages[idx];
+            self.width = page.width;
+            self.height = page.height;
+            self.stream = std::mem::take(&mut page.stream);
+            self.current_annots = std::mem::take(&mut page.annots);
+            self.current_stroke = PdfColor { r: -1.0, g: -1.0, b: -1.0 };
+            self.current_fill = PdfColor { r: -1.0, g: -1.0, b: -1.0 };
+            self.current_line_width = -1.0;
+
+            draw_fn(self, idx, total);
+
+            let page = &mut self.pages[idx];
+            page.stream = std::mem::take(&mut self.stream);
+            page.annots = std::mem::take(&mut self.current_annots);
+        }
+        // Pop the last page back out as active page so build_pdf() flushes it identically
+        if let Some(last) = self.pages.pop() {
+            self.width = last.width;
+            self.height = last.height;
+            self.stream = last.stream;
+            self.current_annots = last.annots;
+        } else {
+            self.width = prev_w;
+            self.height = prev_h;
         }
     }
 
@@ -537,17 +653,41 @@ impl PdfCanvas {
             let mut current_w = 0.0_f64;
             for word in words {
                 let word_w = self.string_width(font, size, word);
-                if current.is_empty() {
+                if current.is_empty() && word_w <= max_width {
                     current.push_str(word);
                     current_w = word_w;
-                } else if current_w + space_w + word_w <= max_width {
+                } else if !current.is_empty() && current_w + space_w + word_w <= max_width {
                     current.push(' ');
                     current.push_str(word);
                     current_w += space_w + word_w;
                 } else {
-                    lines.push(current.clone());
-                    current = word.to_string();
-                    current_w = word_w;
+                    if !current.is_empty() {
+                        lines.push(current);
+                        current = String::new();
+                        current_w = 0.0;
+                    }
+                    if word_w <= max_width {
+                        current.push_str(word);
+                        current_w = word_w;
+                    } else {
+                        // Split extra-long unbroken tokens across lines so nothing overflows
+                        let mut chunk = String::new();
+                        let mut chunk_w = 0.0_f64;
+                        for ch in word.chars() {
+                            let cw = (char_width(font, ch) * size) / 1000.0;
+                            if !chunk.is_empty() && chunk_w + cw > max_width {
+                                lines.push(chunk);
+                                chunk = String::new();
+                                chunk_w = 0.0;
+                            }
+                            chunk.push(ch);
+                            chunk_w += cw;
+                        }
+                        if !chunk.is_empty() {
+                            current = chunk;
+                            current_w = chunk_w;
+                        }
+                    }
                 }
             }
             if !current.is_empty() {
@@ -615,11 +755,25 @@ impl PdfCanvas {
             annot_ids_per_page.push(ids);
         }
 
+        let image_base_id = next_annot_id;
+        let outline_base_id = image_base_id + self.images.len();
+        let has_outlines = !self.outlines.is_empty();
+
         // ── Phase 2: build PDF object list ──
-        let mut objects = Vec::<Vec<u8>>::with_capacity(14 + num_pages * 2 + next_annot_id - annot_base_id);
+        let extra_outline_objs = if has_outlines { 1 + self.outlines.len() } else { 0 };
+        let mut objects = Vec::<Vec<u8>>::with_capacity(
+            14 + num_pages * 2 + (next_annot_id - annot_base_id) + self.images.len() + extra_outline_objs,
+        );
 
         // Obj 1: Catalog
-        objects.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+        if has_outlines {
+            objects.push(
+                format!("<< /Type /Catalog /Pages 2 0 R /Outlines {outline_base_id} 0 R >>")
+                    .into_bytes(),
+            );
+        } else {
+            objects.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+        }
 
         // Obj 2: Pages
         let page_object_ids: Vec<usize> =
@@ -750,19 +904,33 @@ impl PdfCanvas {
             objects.push(stream_object);
         }
 
-        // Annotation objects (URI /Link)
-        for (page_idx, page) in self.pages.iter().enumerate() {
+        // Annotation objects (URI & GoTo /Link)
+        for (_page_idx, page) in self.pages.iter().enumerate() {
             for annot in &page.annots {
-                // Escape URL: parentheses must be escaped inside PDF literal strings
-                let escaped_url = annot.url.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
-                let obj = format!(
-                    "<< /Type /Annot /Subtype /Link /Rect [{:.2} {:.2} {:.2} {:.2}] /Border [0 0 0] /A << /Type /Action /S /URI /URI ({escaped_url}) >> >>",
-                    annot.x,
-                    annot.y,
-                    annot.x + annot.width,
-                    annot.y + annot.height,
-                );
-                let _ = page_idx; // used implicitly through iteration order
+                let obj = match &annot.action {
+                    LinkAction::Uri(url) => {
+                        let escaped_url = url.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
+                        format!(
+                            "<< /Type /Annot /Subtype /Link /Rect [{:.2} {:.2} {:.2} {:.2}] /Border [0 0 0] /A << /Type /Action /S /URI /URI ({escaped_url}) >> >>",
+                            annot.x,
+                            annot.y,
+                            annot.x + annot.width,
+                            annot.y + annot.height,
+                        )
+                    }
+                    LinkAction::GoTo { page_idx, y } => {
+                        let safe_page_idx = (*page_idx).min(num_pages.saturating_sub(1));
+                        let target_page_obj = page_object_ids[safe_page_idx];
+                        format!(
+                            "<< /Type /Annot /Subtype /Link /Rect [{:.2} {:.2} {:.2} {:.2}] /Border [0 0 0] /Dest [{target_page_obj} 0 R /XYZ 0 {:.2} 0] >>",
+                            annot.x,
+                            annot.y,
+                            annot.x + annot.width,
+                            annot.y + annot.height,
+                            y,
+                        )
+                    }
+                };
                 objects.push(obj.into_bytes());
             }
         }
@@ -776,6 +944,69 @@ impl PdfCanvas {
             img_obj.extend_from_slice(&image.data);
             img_obj.extend_from_slice(b"\nendstream");
             objects.push(img_obj);
+        }
+
+        // Outline / Bookmarks objects (/Outlines tree)
+        if has_outlines {
+            let root_children: Vec<usize> = self
+                .outlines
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| n.parent.is_none())
+                .map(|(i, _)| i)
+                .collect();
+            let node_obj_id = |idx: usize| -> usize { outline_base_id + 1 + idx };
+
+            let root_first = root_children.first().map(|&i| node_obj_id(i)).unwrap_or(0);
+            let root_last = root_children.last().map(|&i| node_obj_id(i)).unwrap_or(0);
+            objects.push(
+                format!(
+                    "<< /Type /Outlines /First {root_first} 0 R /Last {root_last} 0 R /Count {} >>",
+                    root_children.len()
+                )
+                .into_bytes(),
+            );
+
+            for (idx, node) in self.outlines.iter().enumerate() {
+                let parent_id = match node.parent {
+                    Some(p) => node_obj_id(p),
+                    None => outline_base_id,
+                };
+                let siblings: &[usize] = match node.parent {
+                    Some(p) => &self.outlines[p].children,
+                    None => &root_children,
+                };
+                let pos = siblings.iter().position(|&x| x == idx).unwrap_or(0);
+                let prev_str = if pos > 0 {
+                    format!(" /Prev {} 0 R", node_obj_id(siblings[pos - 1]))
+                } else {
+                    String::new()
+                };
+                let next_str = if pos + 1 < siblings.len() {
+                    format!(" /Next {} 0 R", node_obj_id(siblings[pos + 1]))
+                } else {
+                    String::new()
+                };
+                let children_str = if !node.children.is_empty() {
+                    let f = node_obj_id(*node.children.first().unwrap());
+                    let l = node_obj_id(*node.children.last().unwrap());
+                    format!(" /First {f} 0 R /Last {l} 0 R /Count {}", node.children.len())
+                } else {
+                    String::new()
+                };
+
+                let safe_page_idx = node.page_idx.min(num_pages.saturating_sub(1));
+                let target_page_obj = page_object_ids[safe_page_idx];
+                let escaped_title = Self::escape_pdf_text(&node.title);
+
+                objects.push(
+                    format!(
+                        "<< /Title ({escaped_title}) /Parent {parent_id} 0 R{prev_str}{next_str}{children_str} /Dest [{target_page_obj} 0 R /XYZ 0 {:.2} 0] >>",
+                        node.y
+                    )
+                    .into_bytes(),
+                );
+            }
         }
 
         // ── Phase 3: serialise objects & cross-reference table ──

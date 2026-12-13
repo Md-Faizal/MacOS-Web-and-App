@@ -1188,7 +1188,7 @@ function updateProgressAndAgeing() {
   document.getElementById('ageingOver30').textContent = formatCurrency(ageingOver30);
 }
 
-// Generate unified chronological statement table for printer output (ink-safe editorial Year & Month breakpoints)
+// Generate unified chronological statement table for printer output (with Period From-To, balanced Year/Month breakpoints, and bottom Grand Totals)
 function populatePrintStatementTable() {
   const tbody = document.getElementById('printStatementBody');
   if (!tbody || !rawData) return;
@@ -1203,7 +1203,7 @@ function populatePrintStatementTable() {
     combined.push({
       id: b.id,
       date: new Date(b.invoice_date || b.created_at),
-      type: "Invoice",
+      type: "INVOICE",
       kind: "BILL",
       ref: b.invoice_no,
       debit: parseFloat(b.amount || 0),
@@ -1217,7 +1217,7 @@ function populatePrintStatementTable() {
     combined.push({
       id: p.id,
       date: new Date(p.payment_date || p.created_at),
-      type: isCredit ? "Credit Note" : "Payment",
+      type: isCredit ? "CREDIT NOTE" : "PAYMENT",
       kind: isCredit ? "CREDIT_NOTE" : "PAYMENT",
       ref: p.reference_number || "PMT",
       debit: 0,
@@ -1227,10 +1227,26 @@ function populatePrintStatementTable() {
 
   combined.sort((a, b) => a.date - b.date);
 
+  const printPeriodEl = document.getElementById('printPeriod');
+  if (printPeriodEl) {
+    if (combined.length > 0) {
+      printPeriodEl.textContent = `${formatDate(combined[0].date)} TO ${formatDate(combined[combined.length - 1].date)}`;
+    } else {
+      printPeriodEl.textContent = 'ACCOUNT OPENING';
+    }
+  }
+
   let runningBalance = parseFloat(rawData.customer.opening_balance || 0);
+  let totalDebit = 0;
+  let totalCredit = 0;
   const enriched = combined.map(item => {
-    if (item.kind === "BILL") runningBalance += item.debit;
-    else runningBalance -= item.credit;
+    if (item.kind === "BILL") {
+      runningBalance += item.debit;
+      totalDebit += item.debit;
+    } else {
+      runningBalance -= item.credit;
+      totalCredit += item.credit;
+    }
     return {
       ...item,
       runningBalance,
@@ -1263,25 +1279,26 @@ function populatePrintStatementTable() {
     mg.closingBalance = r.runningBalance;
   }
 
+  const openingBal = parseFloat(rawData.customer.opening_balance || 0);
   let html = `
-    <tr style="border-bottom: 1px solid #d1d5db;">
-      <td style="padding: 8px 6px; color: #6b7280;">—</td>
-      <td style="padding: 8px 6px; font-weight: 700; color: #374151;">Opening Balance</td>
-      <td style="padding: 8px 6px; color: #6b7280;">—</td>
-      <td style="padding: 8px 6px; color: #6b7280;">—</td>
-      <td style="padding: 8px 6px; text-align: right; color: #9ca3af;">—</td>
-      <td style="padding: 8px 6px; text-align: right; color: #9ca3af;">—</td>
-      <td style="padding: 8px 6px; text-align: right; font-weight: 700; color: #111827;">${formatCurrency(parseFloat(rawData.customer.opening_balance || 0))}</td>
+    <tr style="border-bottom: 1px solid #cbd5e1; background: #f8fafc;">
+      <td style="padding: 7px 6px;">-</td>
+      <td style="padding: 7px 6px; font-weight: bold;">OPENING BALANCE</td>
+      <td style="padding: 7px 6px;">-</td>
+      <td style="padding: 7px 6px; color: #64748b;">-</td>
+      <td style="padding: 7px 6px; text-align: right;">-</td>
+      <td style="padding: 7px 6px; text-align: right;">-</td>
+      <td style="padding: 7px 6px; text-align: right; font-weight: bold;">${formatCurrency(openingBal)}</td>
     </tr>
   `;
 
   yearsMap.forEach(yg => {
     html += `
-      <tr class="print-year-breakpoint" style="border-top: 1.5px solid #111827;">
-        <td colspan="7" style="padding: 12px 6px 4px 6px; font-weight: 800; font-size: 12px; color: #111827;">
-          <div style="display: flex; justify-content: space-between; align-items: baseline;">
-            <span>${yg.year}</span>
-            <span style="font-size: 9.5px; font-weight: 500; color: #4b5563;">${yg.billsCount} Bills ${formatCurrency(yg.billsTotal)} &nbsp;·&nbsp; ${yg.paymentsCount} Pmts ${formatCurrency(yg.paymentsTotal)} &nbsp;·&nbsp; Closing ${formatCurrency(yg.closingBalance)}</span>
+      <tr class="print-year-breakpoint" style="background: #1e293b; color: #ffffff; border-top: 2px solid #0f172a; border-bottom: 1px solid #334155;">
+        <td colspan="7" style="padding: 7px 8px; font-weight: 800; font-size: 11px; border-left: 4px solid #38bdf8;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span>YEAR ${yg.year}</span>
+            <span style="font-size: 9.5px; font-weight: 600; color: #e2e8f0;">${yg.billsCount} Bills ${formatCurrency(yg.billsTotal)}  |  ${yg.paymentsCount} Pmts ${formatCurrency(yg.paymentsTotal)}  |  Year-End: ${formatCurrency(yg.closingBalance)}</span>
           </div>
         </td>
       </tr>
@@ -1289,45 +1306,55 @@ function populatePrintStatementTable() {
 
     yg.months.forEach(mg => {
       html += `
-        <tr class="print-month-breakpoint" style="border-bottom: 0.75px solid #d1d5db;">
-          <td colspan="7" style="padding: 8px 6px 4px 6px; font-weight: 700; font-size: 10px; color: #374151;">
-            <div style="display: flex; justify-content: space-between; align-items: baseline;">
+        <tr class="print-month-breakpoint" style="background: #eef2f6; color: #0f172a; border-bottom: 1px solid #cbd5e1;">
+          <td colspan="7" style="padding: 6px 8px; font-weight: 700; font-size: 10px; border-left: 3px solid #2563eb;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
               <span>${mg.label}</span>
-              <span style="font-size: 9px; font-weight: 400; color: #6b7280;">${mg.billsCount} Bills ${formatCurrency(mg.billsTotal)} &nbsp;·&nbsp; ${mg.paymentsCount} Pmts ${formatCurrency(mg.paymentsTotal)} &nbsp;·&nbsp; Bal ${formatCurrency(mg.closingBalance)}</span>
+              <span style="font-size: 9px; font-weight: 600; color: #334155;">${mg.billsCount} Bills ${formatCurrency(mg.billsTotal)}  |  ${mg.paymentsCount} Pmts ${formatCurrency(mg.paymentsTotal)}  |  Bal: ${formatCurrency(mg.closingBalance)}</span>
             </div>
           </td>
         </tr>
       `;
 
       mg.rows.forEach(item => {
-        let settlementTimeInfo = '—';
+        let settlementTimeInfo = '-';
         if (item.kind === "BILL") {
           const settleInfo = window.settlementMap ? window.settlementMap[item.id] : null;
           if (settleInfo) {
-            settlementTimeInfo = settleInfo.settled ? `Settled (${settleInfo.days}d)` : `${settleInfo.days}d due`;
+            settlementTimeInfo = settleInfo.settled ? `SETTLED IN ${settleInfo.days}D` : `${settleInfo.days}D OUTSTANDING`;
           }
         } else {
           const allocInfo = window.paymentAllocMap ? window.paymentAllocMap[item.id] : null;
           if (allocInfo) {
             const percent = Math.min(100, Math.round((allocInfo.allocated / (allocInfo.total || 1)) * 100));
-            settlementTimeInfo = `Allocated (${percent}%)`;
+            settlementTimeInfo = `ALLOCATED (${percent}%)`;
           }
         }
 
         html += `
-          <tr style="border-bottom: 0.5px solid #e5e7eb; page-break-inside: avoid;">
-            <td style="padding: 7px 6px; color: #4b5563;">${formatDate(item.date)}</td>
-            <td style="padding: 7px 6px; font-weight: 600; color: ${item.kind === 'BILL' ? '#111827' : '#047857'};">${item.type}</td>
-            <td style="padding: 7px 6px; color: #111827;">${item.ref}</td>
-            <td style="padding: 7px 6px; color: #6b7280; font-size: 9px;">${settlementTimeInfo}</td>
-            <td style="padding: 7px 6px; text-align: right; color: ${item.debit > 0 ? '#111827' : '#9ca3af'};">${item.debit > 0 ? formatCurrency(item.debit) : '—'}</td>
-            <td style="padding: 7px 6px; text-align: right; color: ${item.credit > 0 ? '#047857' : '#9ca3af'};">${item.credit > 0 ? formatCurrency(item.credit) : '—'}</td>
-            <td style="padding: 7px 6px; text-align: right; font-weight: 700; color: #111827;">${formatCurrency(item.runningBalance)}</td>
+          <tr style="border-bottom: 1px solid #e2e8f0; page-break-inside: avoid;">
+            <td style="padding: 6px;">${formatDate(item.date)}</td>
+            <td style="padding: 6px; font-weight: bold; color: ${item.kind === 'BILL' ? '#1e3a8a' : '#047857'};">${item.type}</td>
+            <td style="padding: 6px; font-weight: 600;">${item.ref}</td>
+            <td style="padding: 6px; color: #475569; font-size: 9px; text-transform: uppercase;">${settlementTimeInfo}</td>
+            <td style="padding: 6px; text-align: right;">${item.debit > 0 ? formatCurrency(item.debit) : '-'}</td>
+            <td style="padding: 6px; text-align: right; color: #047857; font-weight: 600;">${item.credit > 0 ? formatCurrency(item.credit) : '-'}</td>
+            <td style="padding: 6px; text-align: right; font-weight: bold;">${formatCurrency(item.runningBalance)}</td>
           </tr>
         `;
       });
     });
   });
+
+  // Grand Totals Footer Row at bottom of list
+  html += `
+    <tr style="background: #e5e7eb; border-top: 2px solid #0f172a; border-bottom: 3px double #0f172a; font-weight: 900;">
+      <td colspan="4" style="padding: 8px 6px;">GRAND TOTALS (${enriched.length} TRANSACTIONS)</td>
+      <td style="padding: 8px 6px; text-align: right;">${formatCurrency(totalDebit)}</td>
+      <td style="padding: 8px 6px; text-align: right; color: #047857;">${formatCurrency(totalCredit)}</td>
+      <td style="padding: 8px 6px; text-align: right; color: ${runningBalance > 0 ? '#b91c1c' : '#047857'};">${formatCurrency(runningBalance)}</td>
+    </tr>
+  `;
 
   tbody.innerHTML = html;
 }

@@ -658,7 +658,8 @@ body {
   }
   .print-year-breakpoint td,
   .print-month-breakpoint td {
-    background: transparent !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
     page-break-after: avoid !important;
   }
 }

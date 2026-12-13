@@ -2453,21 +2453,60 @@ module.exports = function (db) {
         const host = req.get('host');
         const baseUrl = host ? `${proto}://${host}` : 'https://mac.faizal.uk';
 
-        const { generateCustomerLedgerPdfBuffer } = require('../services/ledger-pdf-generator');
-        const pdfBuffer = await generateCustomerLedgerPdfBuffer({
-          customer,
-          bills: outData.bills || [],
-          payments: outData.payments || [],
-          appSettings,
-          baseUrl,
-          filter: {
-            timeFilter: req.query.timeFilter || 'all',
-            customMonth: req.query.customMonth || '',
-            customYear: req.query.customYear || '',
-            search: req.query.search || ''
-          }
+        const SuiteCoreBridge = require(path.resolve(__dirname, '../../../../frontend/shared/suite_core_bridge.js'));
+        if (!SuiteCoreBridge || !SuiteCoreBridge.isWasmLoaded()) {
+          throw new Error('[Billing] WebAssembly core (suite_core.wasm) not loaded for ledger PDF export.');
+        }
+
+        const formatLedgerDateField = (val) => {
+          if (!val) return '';
+          const d = new Date(val);
+          return Number.isNaN(d.getTime()) ? String(val) : d.toISOString().split('T')[0];
+        };
+
+        const generatedAt = new Date().toLocaleString('en-IN', {
+          day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true
         });
 
+        const resRender = SuiteCoreBridge.renderLedgerPdf({
+          scope: 'single',
+          mode: 'consolidated',
+          generated_at: generatedAt,
+          base_url: baseUrl,
+          time_filter: req.query.timeFilter || 'all',
+          custom_month: req.query.customMonth || '',
+          custom_year: req.query.customYear || '',
+          search: req.query.search || '',
+          current_date_days: Math.floor(Date.now() / (1000 * 60 * 60 * 24)),
+          app_settings: appSettings,
+          customers: [{
+            id: String(customer.id || ''),
+            name: String(customer.name || 'Customer'),
+            phone: String(customer.phone || ''),
+            email: String(customer.email || ''),
+            address: String(customer.address || ''),
+            gstin: String(customer.gstin || ''),
+            ledger_token: String(customer.ledger_token || ''),
+            opening_balance: Number(customer.opening_balance || 0),
+            bills: (outData.bills || []).map(b => ({
+              id: String(b.id),
+              invoice_no: String(b.invoice_no || ''),
+              date: formatLedgerDateField(b.invoice_date || b.created_at),
+              due_date: b.due_date ? formatLedgerDateField(b.due_date) : null,
+              amount: Number(b.amount ?? b.grand_total ?? b.total_amount ?? 0)
+            })),
+            payments: (outData.payments || []).map(p => ({
+              id: String(p.id),
+              reference_no: String(p.reference_number || ''),
+              date: formatLedgerDateField(p.payment_date || p.created_at),
+              amount: Number(p.type === 'CREDIT_NOTE' ? (p.credit_amount ?? p.amount ?? 0) : (p.amount ?? 0)),
+              is_credit_note: p.type === 'CREDIT_NOTE',
+              payment_medium: p.payment_medium || null
+            }))
+          }]
+        });
+
+        const pdfBuffer = Buffer.from(resRender.pdf_base64, 'base64');
         const safeName = String(customer.name || 'Customer').replace(/[^a-zA-Z0-9_-]+/g, '_');
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `attachment; filename="Ledger_${safeName}.pdf"`);
@@ -2556,7 +2595,44 @@ module.exports = function (db) {
           search: req.query.search || ''
         };
 
-        const { generateCustomerLedgerPdfBuffer, generateAllCustomersLedgerPdfBuffer } = require('../services/ledger-pdf-generator');
+        const SuiteCoreBridge = require(path.resolve(__dirname, '../../../../frontend/shared/suite_core_bridge.js'));
+        if (!SuiteCoreBridge || !SuiteCoreBridge.isWasmLoaded()) {
+          throw new Error('[Billing] WebAssembly core (suite_core.wasm) not loaded for ledger PDF export.');
+        }
+
+        const formatLedgerDateField = (val) => {
+          if (!val) return '';
+          const d = new Date(val);
+          return Number.isNaN(d.getTime()) ? String(val) : d.toISOString().split('T')[0];
+        };
+        const generatedAt = new Date().toLocaleString('en-IN', {
+          day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true
+        });
+        const mapCustomerPayload = (cust, cBills, cPmts) => ({
+          id: String(cust.id || cust.customer_id || ''),
+          name: String(cust.name || cust.customerName || 'Customer'),
+          phone: String(cust.phone || ''),
+          email: String(cust.email || ''),
+          address: String(cust.address || ''),
+          gstin: String(cust.gstin || ''),
+          ledger_token: String(cust.ledger_token || ''),
+          opening_balance: Number(cust.opening_balance || 0),
+          bills: (cBills || []).map(b => ({
+            id: String(b.id),
+            invoice_no: String(b.invoice_no || ''),
+            date: formatLedgerDateField(b.invoice_date || b.created_at),
+            due_date: b.due_date ? formatLedgerDateField(b.due_date) : null,
+            amount: Number(b.amount ?? b.grand_total ?? b.total_amount ?? 0)
+          })),
+          payments: (cPmts || []).map(p => ({
+            id: String(p.id),
+            reference_no: String(p.reference_number || ''),
+            date: formatLedgerDateField(p.payment_date || p.created_at),
+            amount: Number(p.type === 'CREDIT_NOTE' ? (p.credit_amount ?? p.amount ?? 0) : (p.amount ?? 0)),
+            is_credit_note: p.type === 'CREDIT_NOTE',
+            payment_medium: p.payment_medium || null
+          }))
+        });
 
         // Single-customer export
         if (customerId || customerName) {
@@ -2583,14 +2659,20 @@ module.exports = function (db) {
             customer.ledger_token = getOrCreateCustomerLedgerToken(db, customer.id);
           }
 
-          const pdfBuffer = await generateCustomerLedgerPdfBuffer({
-            customer,
-            bills: outData.bills || [],
-            payments: outData.payments || [],
-            appSettings,
-            baseUrl,
-            filter
+          const resRender = SuiteCoreBridge.renderLedgerPdf({
+            scope: 'single',
+            mode: 'consolidated',
+            generated_at: generatedAt,
+            base_url: baseUrl,
+            time_filter: filter.timeFilter,
+            custom_month: filter.customMonth,
+            custom_year: filter.customYear,
+            search: filter.search,
+            current_date_days: Math.floor(Date.now() / (1000 * 60 * 60 * 24)),
+            app_settings: appSettings,
+            customers: [mapCustomerPayload(customer, outData.bills || [], outData.payments || [])]
           });
+          const pdfBuffer = Buffer.from(resRender.pdf_base64, 'base64');
 
           const safeName = String(customer.name || 'Customer').replace(/[^a-zA-Z0-9_-]+/g, '_');
           const disposition = req.query.download === '1' ? 'attachment' : 'inline';
@@ -2605,7 +2687,7 @@ module.exports = function (db) {
         if (isWorker) {
           const safeUserId = String(req.user.id || req.user.userId);
           contacts = db.prepare(`
-            SELECT id, name, phone, email, gstin, opening_balance, exclude_from_stats, ledger_token
+            SELECT id, name, phone, email, address, gstin, opening_balance, exclude_from_stats, ledger_token
             FROM contacts c
             WHERE (c.type IS NULL OR LOWER(c.type) = 'customer')
               AND (
@@ -2617,7 +2699,7 @@ module.exports = function (db) {
           `).all(safeUserId, safeUserId);
         } else {
           contacts = db.prepare(`
-            SELECT id, name, phone, email, gstin, opening_balance, exclude_from_stats, ledger_token
+            SELECT id, name, phone, email, address, gstin, opening_balance, exclude_from_stats, ledger_token
             FROM contacts
             WHERE (type IS NULL OR LOWER(type) = 'customer')
               AND COALESCE(exclude_from_stats, 0) = 0
@@ -2626,7 +2708,7 @@ module.exports = function (db) {
         }
 
         const allBills = db.prepare(`
-          SELECT id, customer_id, invoice_no, invoice_date, created_at, grand_total, total_amount
+          SELECT id, customer_id, invoice_no, invoice_date, due_date, created_at, grand_total, total_amount
           FROM invoices
           ORDER BY COALESCE(invoice_date, created_at) ASC
         `).all();
@@ -2650,35 +2732,33 @@ module.exports = function (db) {
         const enrichedCustomers = contacts.map(c => {
           const cBills = billsByCust.get(c.id) || [];
           const cPmts = pmtsByCust.get(c.id) || [];
-          const total_debit = cBills.reduce((s, b) => s + Number(b.grand_total ?? b.total_amount ?? 0), 0);
-          const total_credit = cPmts.reduce((s, p) => s + Number(p.type === 'CREDIT_NOTE' ? (p.credit_amount ?? p.amount ?? 0) : (p.amount ?? 0)), 0);
-          const amountDue = Number(c.opening_balance || 0) + total_debit - total_credit;
-          const token = c.ledger_token || getOrCreateCustomerLedgerToken(db, c.id);
-          return {
-            ...c,
-            customer_id: c.id,
-            customerName: c.name,
-            ledger_token: token,
-            bills: cBills,
-            payments: cPmts,
-            total_debit,
-            total_credit,
-            amountDue,
-            status: amountDue > 0 ? 'DUE' : (amountDue < 0 ? 'CREDIT' : 'CLEAR')
-          };
-        }).filter(c => c.bills.length > 0 || c.payments.length > 0 || Number(c.opening_balance || 0) !== 0);
+          if (cBills.length === 0 && cPmts.length === 0 && Number(c.opening_balance || 0) === 0) {
+            return null;
+          }
+          if (!c.ledger_token) {
+            c.ledger_token = getOrCreateCustomerLedgerToken(db, c.id);
+          }
+          return mapCustomerPayload(c, cBills, cPmts);
+        }).filter(Boolean);
 
         const mode = ['consolidated', 'separate', 'both'].includes(String(req.query.mode || '').toLowerCase())
           ? String(req.query.mode).toLowerCase()
           : 'consolidated';
 
-        const pdfBuffer = await generateAllCustomersLedgerPdfBuffer({
-          customers: enrichedCustomers,
-          appSettings,
-          baseUrl,
-          filter,
-          mode
+        const resRender = SuiteCoreBridge.renderLedgerPdf({
+          scope: 'all',
+          mode,
+          generated_at: generatedAt,
+          base_url: baseUrl,
+          time_filter: filter.timeFilter,
+          custom_month: filter.customMonth,
+          custom_year: filter.customYear,
+          search: filter.search,
+          current_date_days: Math.floor(Date.now() / (1000 * 60 * 60 * 24)),
+          app_settings: appSettings,
+          customers: enrichedCustomers
         });
+        const pdfBuffer = Buffer.from(resRender.pdf_base64, 'base64');
 
         const modeFileSuffix = mode === 'both' ? 'Combined' : (mode === 'separate' ? 'Separate' : 'Consolidated');
         const disposition = req.query.download === '1' ? 'attachment' : 'inline';

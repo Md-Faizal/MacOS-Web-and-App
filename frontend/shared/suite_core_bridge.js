@@ -382,6 +382,23 @@ class SuiteCoreBridge {
   /**
    * Render monochrome, vector QR label sheets in Rust for catalogue printing.
    */
+  /**
+   * Render interactive Single-Customer or All-Customers Ledger Statement PDF in pure Rust (<15ms).
+   * Returns { success, pdf_base64, byte_count }
+   * @param {Object} ledgerData - LedgerPdfRequest payload
+   */
+  static renderLedgerPdf(ledgerData) {
+    if (!this.isWasmLoaded()) {
+      throw new Error('[SuiteCoreBridge] WebAssembly core (suite_core.wasm) not loaded for renderLedgerPdf');
+    }
+
+    const res = this.callWasmJson('suite_render_ledger_pdf', ledgerData);
+    if (res && res.success && res.pdf_base64) {
+      return res;
+    }
+    throw new Error(`[SuiteCoreBridge] suite_render_ledger_pdf WASM call failed: ${res ? res.error : 'Unknown error'}`);
+  }
+
   static renderCatalogQrLabelPdf(labelData) {
     if (!this.isWasmLoaded()) {
       throw new Error('[SuiteCoreBridge] WebAssembly core (suite_core.wasm) not loaded for renderCatalogQrLabelPdf');
