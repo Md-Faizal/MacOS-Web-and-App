@@ -1,14 +1,38 @@
 // @ts-nocheck
 const PDFDocument = require('pdfkit');
 
-const MONTHS_FULL = [
-  'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
-  'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'
+const MONTHS_TITLE = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
 ];
 const MONTHS_SHORT = [
-  'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-  'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
 ];
+
+// Ink-Safe Swiss Editorial Palette
+const PALETTE = {
+  ink: '#111827',
+  inkSecondary: '#4b5563',
+  inkMuted: '#6b7280',
+  inkFaint: '#9ca3af',
+  ruleStrong: '#111827',
+  ruleMedium: '#d1d5db',
+  ruleLight: '#e5e7eb',
+  tintSubtle: '#f9fafb',
+  link: '#1d4ed8',
+  credit: '#047857',
+  due: '#b91c1c',
+  white: '#ffffff'
+};
+
+const PAGE = {
+  marginX: 42,
+  marginTop: 40,
+  bottomLimit: 786, // A4 height 841.89 - ~56pt footer buffer
+  footerRuleY: 800,
+  footerTextY: 808
+};
 
 function formatRs(amount) {
   const num = Number(amount || 0);
@@ -24,6 +48,22 @@ function formatRs(amount) {
     count++;
   }
   return (num < 0 ? '-Rs. ' : 'Rs. ') + formatted + '.' + decPart;
+}
+
+function formatCompactRs(amount) {
+  const num = Number(amount || 0);
+  const abs = Math.abs(num);
+  const [intPart, decPart] = abs.toFixed(2).split('.');
+  let formatted = '';
+  let count = 0;
+  for (let i = intPart.length - 1; i >= 0; i--) {
+    if (count === 3 || (count > 3 && (count - 3) % 2 === 0)) {
+      formatted = ',' + formatted;
+    }
+    formatted = intPart[i] + formatted;
+    count++;
+  }
+  return (num < 0 ? '-' : '') + formatted + '.' + decPart;
 }
 
 function formatDateDisplay(dateInput) {
@@ -81,17 +121,282 @@ function matchesTimeFilter(dateObj, filter = {}) {
 function getTimeFilterLabel(filter = {}) {
   const mode = String(filter.timeFilter || 'all');
   const now = new Date();
-  if (mode === 'month' || mode === 'this-month') return `${MONTHS_FULL[now.getMonth()]} ${now.getFullYear()}`;
+  if (mode === 'month' || mode === 'this-month') return `${MONTHS_TITLE[now.getMonth()]} ${now.getFullYear()}`;
   if (mode === 'quarter') return `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`;
-  if (mode === 'last-3') return 'LAST 3 MONTHS';
-  if (mode === 'last-6') return 'LAST 6 MONTHS';
-  if (mode === 'year') return `YEAR ${now.getFullYear()}`;
+  if (mode === 'last-3') return 'Last 3 Months';
+  if (mode === 'last-6') return 'Last 6 Months';
+  if (mode === 'year') return `Year ${now.getFullYear()}`;
   if (mode === 'custom' && filter.customMonth) {
     const [cy, cm] = String(filter.customMonth).split('-').map(Number);
-    if (cy && cm) return `${MONTHS_FULL[cm - 1] || cm} ${cy}`;
+    if (cy && cm) return `${MONTHS_TITLE[cm - 1] || cm} ${cy}`;
   }
-  if (mode === 'customYear' && filter.customYear) return `YEAR ${filter.customYear}`;
-  return 'ALL TIME';
+  if (mode === 'customYear' && filter.customYear) return `Year ${filter.customYear}`;
+  return 'All Time';
+}
+
+function createPageController(doc) {
+  const state = { hasContent: false };
+  return {
+    markUsed() {
+      state.hasContent = true;
+    },
+    isUsed() {
+      return state.hasContent;
+    },
+    newPage() {
+      if (!state.hasContent) {
+        doc.y = PAGE.marginTop;
+        return false;
+      }
+      doc.addPage();
+      doc.y = PAGE.marginTop;
+      state.hasContent = false;
+      return true;
+    },
+    ensureSpace(neededHeight, onNewPage) {
+      if (doc.y + neededHeight > PAGE.bottomLimit) {
+        this.newPage();
+        if (typeof onNewPage === 'function') {
+          onNewPage();
+        }
+        return true;
+      }
+      return false;
+    }
+  };
+}
+
+function drawHorizontalRule(doc, y, width, color = PALETTE.ruleMedium, lineWidth = 0.5) {
+  doc.save();
+  doc.strokeColor(color).lineWidth(lineWidth)
+    .moveTo(PAGE.marginX, y)
+    .lineTo(PAGE.marginX + width, y)
+    .stroke();
+  doc.restore();
+}
+
+function drawUnderlineLink(doc, text, x, y, width, urlOrDest, options = {}) {
+  const { isInternal = false, align = 'left', fontSize = 8, font = 'Helvetica', color = PALETTE.link } = options;
+  doc.save();
+  doc.font(font).fontSize(fontSize).fillColor(color);
+  const textW = Math.min(width, doc.widthOfString(text));
+  let startX = x;
+  if (align === 'right') startX = x + width - textW;
+  else if (align === 'center') startX = x + (width - textW) / 2;
+
+  doc.text(text, x, y, { width, align, lineBreak: false, ellipsis: true });
+  doc.strokeColor(color).lineWidth(0.45)
+    .moveTo(startX, y + fontSize + 1.5)
+    .lineTo(startX + textW, y + fontSize + 1.5)
+    .stroke();
+
+  if (isInternal) {
+    doc.goTo(startX - 2, y - 2, textW + 4, fontSize + 6, urlOrDest);
+  } else {
+    doc.link(startX - 2, y - 2, textW + 4, fontSize + 6, urlOrDest);
+  }
+  doc.restore();
+}
+
+function applyAllPageFooters(doc, { companyName, portalUrl = null, topDest = 'doc-top' }) {
+  const range = doc.bufferedPageRange();
+  const totalPages = range.count;
+  const pageW = doc.page.width;
+  const contentW = pageW - PAGE.marginX * 2;
+
+  for (let i = 0; i < totalPages; i++) {
+    doc.switchToPage(range.start + i);
+    doc.save();
+    drawHorizontalRule(doc, PAGE.footerRuleY, contentW, PALETTE.ruleMedium, 0.5);
+
+    doc.font('Helvetica').fontSize(7.5).fillColor(PALETTE.inkMuted);
+    doc.text(`${companyName}  ·  Statement of Account`, PAGE.marginX, PAGE.footerTextY, {
+      width: 220,
+      lineBreak: false,
+      ellipsis: true
+    });
+
+    if (portalUrl) {
+      drawUnderlineLink(doc, 'Open Live Portal', PAGE.marginX + 215, PAGE.footerTextY, 95, portalUrl, {
+        align: 'center',
+        fontSize: 7.5,
+        color: PALETTE.link
+      });
+    }
+
+    const pageStr = `Page ${i + 1} of ${totalPages}`;
+    const topLabel = 'Top';
+    const topW = doc.widthOfString(topLabel);
+    const sep = '  ·  ';
+    const sepW = doc.widthOfString(sep);
+    const pageStrW = doc.widthOfString(pageStr);
+    const rightEdge = pageW - PAGE.marginX;
+
+    const topX = rightEdge - topW;
+    const sepX = topX - sepW;
+    const pageX = sepX - pageStrW;
+
+    doc.font('Helvetica').fontSize(7.5).fillColor(PALETTE.inkMuted)
+      .text(pageStr + sep, pageX, PAGE.footerTextY, { width: pageStrW + sepW + 2, lineBreak: false });
+    drawUnderlineLink(doc, topLabel, topX, PAGE.footerTextY, topW + 2, topDest, {
+      isInternal: true,
+      fontSize: 7.5,
+      color: PALETTE.link
+    });
+    doc.restore();
+  }
+}
+
+function drawMasthead(doc, pageCtrl, { companyName, companyPhone, companyEmail, subtitle, periodLabel, statusLabel = null, statusColor = PALETTE.ink }) {
+  const pageW = doc.page.width;
+  const contentW = pageW - PAGE.marginX * 2;
+  const topY = doc.y;
+
+  doc.save();
+  doc.font('Helvetica-Bold').fontSize(15).fillColor(PALETTE.ink)
+    .text(companyName.toUpperCase(), PAGE.marginX, topY, { width: 320, lineBreak: false, ellipsis: true });
+
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(PALETTE.inkMuted)
+    .text(subtitle.toUpperCase(), PAGE.marginX, topY + 20, { width: 320, lineBreak: false, ellipsis: true });
+
+  // Right metadata block
+  doc.font('Helvetica').fontSize(7.5).fillColor(PALETTE.inkMuted)
+    .text('PERIOD', pageW - PAGE.marginX - 180, topY, { width: 180, align: 'right', lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(8.5).fillColor(PALETTE.ink)
+    .text(periodLabel, pageW - PAGE.marginX - 180, topY + 10, { width: 180, align: 'right', lineBreak: false });
+  doc.font('Helvetica').fontSize(7.5).fillColor(PALETTE.inkMuted)
+    .text(`Generated ${formatDateDisplay(new Date())}`, pageW - PAGE.marginX - 180, topY + 22, { width: 180, align: 'right', lineBreak: false });
+
+  // Optional subtle contact links under subtitle
+  let contactY = topY + 33;
+  let cx = PAGE.marginX;
+  if (companyPhone) {
+    const phText = companyPhone;
+    const phW = doc.widthOfString(phText);
+    drawUnderlineLink(doc, phText, cx, contactY, phW + 4, `tel:${companyPhone.replace(/\s+/g, '')}`, {
+      fontSize: 7.5,
+      color: PALETTE.inkSecondary
+    });
+    cx += phW + 14;
+  }
+  if (companyEmail) {
+    const emW = doc.widthOfString(companyEmail);
+    drawUnderlineLink(doc, companyEmail, cx, contactY, emW + 4, `mailto:${companyEmail}`, {
+      fontSize: 7.5,
+      color: PALETTE.inkSecondary
+    });
+  }
+
+  if (statusLabel) {
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(statusColor)
+      .text(statusLabel.toUpperCase(), pageW - PAGE.marginX - 180, contactY, { width: 180, align: 'right', lineBreak: false });
+  }
+
+  const ruleY = contactY + 14;
+  drawHorizontalRule(doc, ruleY, contentW, PALETTE.ruleStrong, 1.1);
+  doc.restore();
+  doc.y = ruleY + 12;
+  pageCtrl.markUsed();
+}
+
+function drawKeyFiguresStrip(doc, pageCtrl, items) {
+  const contentW = doc.page.width - PAGE.marginX * 2;
+  const colW = contentW / items.length;
+  const y = doc.y;
+
+  doc.save();
+  doc.rect(PAGE.marginX, y, contentW, 44).fill(PALETTE.tintSubtle);
+  drawHorizontalRule(doc, y, contentW, PALETTE.ruleMedium, 0.5);
+  drawHorizontalRule(doc, y + 44, contentW, PALETTE.ruleMedium, 0.5);
+
+  items.forEach((item, idx) => {
+    const x = PAGE.marginX + idx * colW;
+    if (idx > 0) {
+      doc.strokeColor(PALETTE.ruleLight).lineWidth(0.6)
+        .moveTo(x, y + 7).lineTo(x, y + 37).stroke();
+    }
+    doc.font('Helvetica-Bold').fontSize(6.8).fillColor(PALETTE.inkMuted)
+      .text(item.label.toUpperCase(), x + 10, y + 8, { width: colW - 18, lineBreak: false, ellipsis: true });
+    doc.font('Helvetica-Bold').fontSize(11).fillColor(item.color || PALETTE.ink)
+      .text(item.value, x + 10, y + 20, { width: colW - 18, lineBreak: false, ellipsis: true });
+    if (item.sub) {
+      doc.font('Helvetica').fontSize(6.8).fillColor(PALETTE.inkMuted)
+        .text(item.sub, x + 10, y + 33, { width: colW - 18, lineBreak: false, ellipsis: true });
+    }
+  });
+
+  doc.restore();
+  doc.y = y + 54;
+  pageCtrl.markUsed();
+}
+
+function drawJumpIndexLine(doc, pageCtrl, yearGroups, destPrefix = '') {
+  if (!yearGroups || yearGroups.length === 0) return;
+  const contentW = doc.page.width - PAGE.marginX * 2;
+  const rightEdge = PAGE.marginX + contentW;
+
+  pageCtrl.ensureSpace(24);
+  doc.save();
+  let curX = PAGE.marginX;
+  let curY = doc.y;
+
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(PALETTE.inkMuted);
+  const prefixLabel = 'Jump to: ';
+  doc.text(prefixLabel, curX, curY, { width: 45, lineBreak: false });
+  curX += doc.widthOfString(prefixLabel) + 2;
+
+  yearGroups.forEach((yg, yIdx) => {
+    const yStr = String(yg.year);
+    const yW = doc.widthOfString(yStr);
+    const firstMonthW = yg.months.length > 0 ? doc.widthOfString(MONTHS_SHORT[yg.months[0].month]) : 18;
+    const estimatedBlockW = yW + 18 + firstMonthW;
+    if (curX + estimatedBlockW > rightEdge) {
+      curX = PAGE.marginX + 40;
+      curY += 13;
+    }
+
+    drawUnderlineLink(doc, yStr, curX, curY, yW + 2, `${destPrefix}year-${yg.year}`, {
+      isInternal: true,
+      font: 'Helvetica-Bold',
+      fontSize: 7.5,
+      color: PALETTE.ink
+    });
+    curX += yW + 4;
+
+    doc.font('Helvetica').fontSize(7).fillColor(PALETTE.inkMuted)
+      .text('(', curX, curY + 0.3, { width: 6, lineBreak: false });
+    curX += 5;
+
+    const monthsPreview = yg.months.map(m => MONTHS_SHORT[m.month]);
+    yg.months.forEach((mg, mIdx) => {
+      const mLabel = monthsPreview[mIdx];
+      const mW = doc.widthOfString(mLabel);
+      if (curX + mW + 10 > rightEdge) {
+        curX = PAGE.marginX + 40;
+        curY += 13;
+      }
+      drawUnderlineLink(doc, mLabel, curX, curY + 0.3, mW + 2, `${destPrefix}month-${mg.key}`, {
+        isInternal: true,
+        font: 'Helvetica',
+        fontSize: 7,
+        color: PALETTE.link
+      });
+      curX += mW;
+      if (mIdx < yg.months.length - 1) {
+        doc.font('Helvetica').fontSize(7).fillColor(PALETTE.inkFaint)
+          .text(' · ', curX, curY + 0.3, { width: 10, lineBreak: false });
+        curX += 8;
+      }
+    });
+
+    doc.font('Helvetica').fontSize(7).fillColor(PALETTE.inkMuted)
+      .text(yIdx < yearGroups.length - 1 ? ')   ' : ')', curX, curY + 0.3, { width: 12, lineBreak: false });
+    curX += (yIdx < yearGroups.length - 1 ? 11 : 6);
+  });
+
+  doc.restore();
+  doc.y = curY + 18;
+  pageCtrl.markUsed();
 }
 
 function buildChronologicalRows(customer, bills, payments, filter = {}) {
@@ -100,13 +405,16 @@ function buildChronologicalRows(customer, bills, payments, filter = {}) {
     const dt = parseDateSafe(b.invoice_date || b.created_at);
     combined.push({
       id: b.id,
+      customerId: customer.customer_id || customer.id,
+      customerName: customer.name || customer.customerName || 'Customer',
+      customerToken: customer.ledger_token || customer.token || null,
       date: dt,
-      type: 'BILL',
+      type: 'Invoice',
+      kind: 'BILL',
       ref: b.invoice_no || `INV-${b.id}`,
       debit: Number(b.amount !== undefined ? b.amount : (b.grand_total !== undefined ? b.grand_total : (b.total_amount || 0))),
       credit: 0,
-      status: b.settled ? `SETTLED (${b.settlement_days ?? 0}D)` : (b.age_days !== undefined ? `${b.age_days}D DUE` : 'OPEN'),
-      raw: b
+      status: b.settled ? `Settled (${b.settlement_days ?? 0}d)` : (b.age_days !== undefined ? `${b.age_days}d due` : 'Billed')
     });
   });
 
@@ -116,13 +424,16 @@ function buildChronologicalRows(customer, bills, payments, filter = {}) {
     const dt = parseDateSafe(p.payment_date || p.created_at);
     combined.push({
       id: p.id,
+      customerId: customer.customer_id || customer.id,
+      customerName: customer.name || customer.customerName || 'Customer',
+      customerToken: customer.ledger_token || customer.token || null,
       date: dt,
-      type: isCredit ? 'CREDIT NOTE' : 'PAYMENT',
+      type: isCredit ? 'Credit Note' : 'Payment',
+      kind: isCredit ? 'CREDIT_NOTE' : 'PAYMENT',
       ref: p.reference_number || (isCredit ? `CN-${p.id}` : `PMT-${p.id}`),
       debit: 0,
       credit: amt,
-      status: p.payment_medium ? String(p.payment_medium).toUpperCase() : 'RECORDED',
-      raw: p
+      status: p.payment_medium ? String(p.payment_medium).toUpperCase() : 'Recorded'
     });
   });
 
@@ -134,7 +445,7 @@ function buildChronologicalRows(customer, bills, payments, filter = {}) {
   const visibleRows = [];
 
   for (const item of combined) {
-    if (item.type === 'BILL') runningBalance += item.debit;
+    if (item.kind === 'BILL') runningBalance += item.debit;
     else runningBalance -= item.credit;
 
     const inPeriod = matchesTimeFilter(item.date, filter);
@@ -144,10 +455,7 @@ function buildChronologicalRows(customer, bills, payments, filter = {}) {
       String(item.status || '').toLowerCase().includes(searchQ);
 
     if (!inPeriod) {
-      // Only update broughtForward for items chronologically before the filtered window
-      if (visibleRows.length === 0) {
-        broughtForward = runningBalance;
-      }
+      if (visibleRows.length === 0) broughtForward = runningBalance;
       continue;
     }
 
@@ -188,8 +496,7 @@ function groupRowsByYearAndMonth(rows, startingBalance) {
         key: mKey,
         year: y,
         month: r.month,
-        label: `${MONTHS_FULL[r.month]} ${y}`,
-        shortLabel: `${MONTHS_SHORT[r.month]} ${String(y).slice(-2)}`,
+        label: `${MONTHS_TITLE[r.month]} ${y}`,
         billsCount: 0,
         billsTotal: 0,
         paymentsCount: 0,
@@ -201,7 +508,7 @@ function groupRowsByYearAndMonth(rows, startingBalance) {
     const mGroup = yGroup.months.get(mKey);
     mGroup.rows.push(r);
 
-    if (r.type === 'BILL') {
+    if (r.kind === 'BILL') {
       yGroup.billsCount++;
       yGroup.billsTotal += r.debit;
       mGroup.billsCount++;
@@ -223,243 +530,186 @@ function groupRowsByYearAndMonth(rows, startingBalance) {
   }));
 }
 
-function drawFooter(doc, { pageNum, companyName, portalUrl, topDest = 'doc-top' }) {
-  const pageH = doc.page.height;
-  const pageW = doc.page.width;
-  const y = pageH - 28;
+function drawStatementTableHeader(doc, pageCtrl, { includeCustomerCol = false } = {}) {
+  const contentW = doc.page.width - PAGE.marginX * 2;
+  const y = doc.y;
   doc.save();
-  doc.strokeColor('#cbd5e1').lineWidth(0.5).moveTo(36, y - 6).lineTo(pageW - 36, y - 6).stroke();
-  doc.font('Helvetica').fontSize(7.5).fillColor('#64748b');
-  doc.text(`${companyName}  |  Interactive Ledger Statement`, 36, y, { width: 220, lineBreak: false });
+  drawHorizontalRule(doc, y, contentW, PALETTE.ruleStrong, 0.9);
+  drawHorizontalRule(doc, y + 20, contentW, PALETTE.ruleMedium, 0.6);
 
-  if (portalUrl) {
-    const linkText = 'Open Live Portal';
-    const linkW = doc.widthOfString(linkText);
-    const linkX = (pageW - linkW) / 2;
-    doc.fillColor('#1d4ed8').text(linkText, linkX, y, { width: linkW + 4, lineBreak: false });
-    doc.strokeColor('#1d4ed8').lineWidth(0.5).moveTo(linkX, y + 9).lineTo(linkX + linkW, y + 9).stroke();
-    doc.link(linkX - 2, y - 2, linkW + 4, 12, portalUrl);
+  doc.font('Helvetica-Bold').fontSize(7).fillColor(PALETTE.inkSecondary);
+  if (includeCustomerCol) {
+    doc.text('DATE', PAGE.marginX, y + 6, { width: 58, lineBreak: false });
+    doc.text('CUSTOMER', PAGE.marginX + 60, y + 6, { width: 118, lineBreak: false });
+    doc.text('TYPE', PAGE.marginX + 180, y + 6, { width: 48, lineBreak: false });
+    doc.text('REFERENCE', PAGE.marginX + 230, y + 6, { width: 92, lineBreak: false });
+    doc.text('DEBIT (RS.)', PAGE.marginX + 324, y + 6, { width: 60, align: 'right', lineBreak: false });
+    doc.text('CREDIT (RS.)', PAGE.marginX + 386, y + 6, { width: 60, align: 'right', lineBreak: false });
+    doc.text('BALANCE (RS.)', PAGE.marginX + 448, y + 6, { width: 63, align: 'right', lineBreak: false });
+  } else {
+    doc.text('DATE', PAGE.marginX, y + 6, { width: 62, lineBreak: false });
+    doc.text('TYPE', PAGE.marginX + 64, y + 6, { width: 62, lineBreak: false });
+    doc.text('REFERENCE', PAGE.marginX + 128, y + 6, { width: 122, lineBreak: false });
+    doc.text('STATUS', PAGE.marginX + 252, y + 6, { width: 70, lineBreak: false });
+    doc.text('DEBIT (RS.)', PAGE.marginX + 324, y + 6, { width: 60, align: 'right', lineBreak: false });
+    doc.text('CREDIT (RS.)', PAGE.marginX + 386, y + 6, { width: 60, align: 'right', lineBreak: false });
+    doc.text('BALANCE (RS.)', PAGE.marginX + 448, y + 6, { width: 63, align: 'right', lineBreak: false });
   }
-
-  const topText = 'Top';
-  const topW = doc.widthOfString(topText);
-  const pageText = `Page ${pageNum}  |  `;
-  const pageWText = doc.widthOfString(pageText);
-  const rightX = pageW - 36 - pageWText - topW;
-  doc.fillColor('#64748b').text(pageText, rightX, y, { width: pageWText + 4, lineBreak: false });
-  doc.fillColor('#1d4ed8').text(topText, rightX + pageWText, y, { width: topW + 4, lineBreak: false });
-  doc.strokeColor('#1d4ed8').lineWidth(0.5).moveTo(rightX + pageWText, y + 9).lineTo(rightX + pageWText + topW, y + 9).stroke();
-  doc.goTo(rightX + pageWText - 2, y - 2, topW + 4, 12, topDest);
   doc.restore();
+  doc.y = y + 22;
+  pageCtrl.markUsed();
 }
 
-function drawTableHeader(doc, y) {
-  const pageW = doc.page.width;
-  const w = pageW - 72;
-  doc.save();
-  doc.rect(36, y, w, 20).fill('#0f172a');
-  doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff');
-  doc.text('DATE', 42, y + 6, { width: 58, lineBreak: false });
-  doc.text('TYPE', 102, y + 6, { width: 58, lineBreak: false });
-  doc.text('REFERENCE (CLICKABLE)', 162, y + 6, { width: 120, lineBreak: false });
-  doc.text('STATUS / MODE', 284, y + 6, { width: 78, lineBreak: false });
-  doc.text('DEBIT', 364, y + 6, { width: 62, align: 'right', lineBreak: false });
-  doc.text('CREDIT', 428, y + 6, { width: 62, align: 'right', lineBreak: false });
-  doc.text('BALANCE', 492, y + 6, { width: 62, align: 'right', lineBreak: false });
-  doc.restore();
-  return y + 20;
-}
-
-function renderCustomerStatementSection(doc, {
-  customer,
-  bills,
-  payments,
+function renderYearAndMonthGroupedRows(doc, pageCtrl, {
+  yearGroups,
+  broughtForward,
+  openingLabel = 'Opening Balance',
   baseUrl,
-  filter = {},
-  companyName,
   parentOutline = null,
   destPrefix = '',
-  topDest = 'doc-top',
-  pageTracker
+  includeCustomerCol = false,
+  fallbackToken = null
 }) {
-  const pageW = doc.page.width;
-  const contentW = pageW - 72;
-  const bottomLimit = doc.page.height - 46;
-  const token = customer.ledger_token || customer.token || customer.customer_id || customer.id;
-  const portalUrl = baseUrl && token ? `${baseUrl}/ledger/${encodeURIComponent(token)}` : null;
+  const contentW = doc.page.width - PAGE.marginX * 2;
+  const repeatHdr = () => drawStatementTableHeader(doc, pageCtrl, { includeCustomerCol });
 
-  const { visibleRows, broughtForward } = buildChronologicalRows(customer, bills, payments, filter);
-  const yearGroups = groupRowsByYearAndMonth(visibleRows, broughtForward);
+  pageCtrl.ensureSpace(46);
+  repeatHdr();
 
-  const ensureSpace = (neededH, repeatHeader = true) => {
-    if (doc.y + neededH > bottomLimit) {
-      doc.addPage();
-      pageTracker.count++;
-      drawFooter(doc, { pageNum: pageTracker.count, companyName, portalUrl, topDest });
-      doc.y = 36;
-      if (repeatHeader) {
-        doc.y = drawTableHeader(doc, doc.y);
-      }
-    }
-  };
-
-  // Interactive Quick-Jump Index (Years & Months)
-  if (yearGroups.length > 0) {
-    ensureSpace(44, false);
-    const boxY = doc.y;
-    doc.font('Helvetica-Bold').fontSize(8).fillColor('#0f172a').text('INTERACTIVE PERIOD JUMP INDEX (CLICK TO JUMP TO YEAR / MONTH):', 36, boxY);
-    let curX = 36;
-    let curY = boxY + 13;
-
-    for (const yg of yearGroups) {
-      const yLabel = `${yg.year}`;
-      const yW = doc.widthOfString(yLabel) + 14;
-      if (curX + yW > pageW - 36) {
-        curX = 36;
-        curY += 18;
-      }
-      doc.save();
-      doc.roundedRect(curX, curY, yW, 14, 2).fill('#0f172a');
-      doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff').text(yLabel, curX + 7, curY + 3.5, { lineBreak: false });
-      doc.goTo(curX, curY, yW, 14, `${destPrefix}year-${yg.year}`);
-      doc.restore();
-      curX += yW + 4;
-
-      for (const mg of yg.months) {
-        const mLabel = mg.shortLabel;
-        const mW = doc.widthOfString(mLabel) + 12;
-        if (curX + mW > pageW - 36) {
-          curX = 36;
-          curY += 18;
-        }
-        doc.save();
-        doc.roundedRect(curX, curY, mW, 14, 2).fillAndStroke('#f1f5f9', '#94a3b8');
-        doc.font('Helvetica-Bold').fontSize(7).fillColor('#1e293b').text(mLabel, curX + 6, curY + 3.5, { lineBreak: false });
-        doc.goTo(curX, curY, mW, 14, `${destPrefix}month-${mg.key}`);
-        doc.restore();
-        curX += mW + 4;
-      }
-      curX += 6;
-    }
-    doc.y = curY + 22;
-  }
-
-  ensureSpace(44, false);
-  doc.y = drawTableHeader(doc, doc.y);
-
-  // Opening / Brought Forward Row
-  ensureSpace(20, true);
+  // Subtle Opening / Brought Forward Row
+  pageCtrl.ensureSpace(22, repeatHdr);
   const opY = doc.y;
   doc.save();
-  doc.rect(36, opY, contentW, 18).fill('#f8fafc');
-  doc.strokeColor('#cbd5e1').lineWidth(0.5).moveTo(36, opY + 18).lineTo(pageW - 36, opY + 18).stroke();
-  doc.font('Helvetica-Bold').fontSize(8).fillColor('#334155');
-  doc.text('-', 42, opY + 5, { width: 58, lineBreak: false });
-  doc.text(filter.timeFilter && filter.timeFilter !== 'all' ? 'BROUGHT FWD' : 'OPENING BAL', 102, opY + 5, { width: 180, lineBreak: false });
-  doc.text(formatRs(broughtForward), 492, opY + 5, { width: 62, align: 'right', lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(8).fillColor(PALETTE.inkSecondary);
+  doc.text('—', PAGE.marginX, opY + 6, { width: 58, lineBreak: false });
+  doc.text(openingLabel, PAGE.marginX + (includeCustomerCol ? 60 : 64), opY + 6, { width: 200, lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(8.5).fillColor(PALETTE.ink)
+    .text(formatCompactRs(broughtForward), PAGE.marginX + 448, opY + 6, { width: 63, align: 'right', lineBreak: false });
+  drawHorizontalRule(doc, opY + 20, contentW, PALETTE.ruleLight, 0.5);
   doc.restore();
-  doc.y = opY + 18;
+  doc.y = opY + 21;
+  pageCtrl.markUsed();
 
-  if (yearGroups.length === 0) {
-    ensureSpace(28, false);
-    doc.font('Helvetica-Oblique').fontSize(9).fillColor('#64748b')
-      .text('No transactions found for the selected period/filter.', 36, doc.y + 10, { width: contentW, align: 'center' });
-    doc.y += 32;
+  if (!yearGroups || yearGroups.length === 0) {
+    pageCtrl.ensureSpace(32);
+    doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(PALETTE.inkMuted)
+      .text('No transactions recorded for the selected period.', PAGE.marginX, doc.y + 10, {
+        width: contentW,
+        align: 'center',
+        lineBreak: false
+      });
+    doc.y += 28;
     return;
   }
 
   for (const yg of yearGroups) {
-    // Year Visual Breakpoint Banner
-    ensureSpace(50, true);
-    const yBannerY = doc.y + 4;
+    // Editorial Year Breakpoint: clean breathing space + crisp hairline + bold year + quiet rollup
+    pageCtrl.ensureSpace(64, repeatHdr);
+    const yTopGap = doc.y + 10;
     const yearDest = `${destPrefix}year-${yg.year}`;
     doc.addNamedDestination(yearDest);
     const yOutline = parentOutline ? parentOutline.addItem(`Year ${yg.year}`) : null;
 
     doc.save();
-    doc.rect(36, yBannerY, contentW, 22).fill('#1e293b');
-    doc.rect(36, yBannerY, 4, 22).fill('#3b82f6');
-    doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#ffffff')
-      .text(`YEAR ${yg.year}`, 46, yBannerY + 6, { lineBreak: false });
+    drawHorizontalRule(doc, yTopGap, contentW, PALETTE.ruleStrong, 0.9);
+    const yTextY = yTopGap + 6;
+    doc.font('Helvetica-Bold').fontSize(9.5).fillColor(PALETTE.ink)
+      .text(`${yg.year}`, PAGE.marginX, yTextY, { width: 60, lineBreak: false });
 
-    const yNet = yg.billsTotal - yg.paymentsTotal;
-    const ySummary = `Bills: ${formatRs(yg.billsTotal)} (${yg.billsCount})   |   Pmts: ${formatRs(yg.paymentsTotal)} (${yg.paymentsCount})   |   Net: ${formatRs(yNet)}   |   Year-End: ${formatRs(yg.closingBalance)}`;
-    doc.font('Helvetica').fontSize(7.5).fillColor('#e2e8f0')
-      .text(ySummary, 130, yBannerY + 7, { width: contentW - 102, align: 'right', lineBreak: false });
+    const yBillsLbl = yg.billsCount === 1 ? 'Bill' : 'Bills';
+    const yPmtsLbl = yg.paymentsCount === 1 ? 'Pmt' : 'Pmts';
+    const yRollup = `${yg.billsCount} ${yBillsLbl}  ${formatRs(yg.billsTotal)}   ·   ${yg.paymentsCount} ${yPmtsLbl}  ${formatRs(yg.paymentsTotal)}   ·   Closing  ${formatRs(yg.closingBalance)}`;
+    doc.font('Helvetica').fontSize(7.5).fillColor(PALETTE.inkSecondary)
+      .text(yRollup, PAGE.marginX + 64, yTextY + 1.5, { width: contentW - 64, align: 'right', lineBreak: false, ellipsis: true });
     doc.restore();
-    doc.y = yBannerY + 23;
+    doc.y = yTextY + 18;
+    pageCtrl.markUsed();
 
     for (const mg of yg.months) {
-      // Month Visual Breakpoint Sub-Banner
-      ensureSpace(38, true);
-      const mBannerY = doc.y + 2;
+      // Quiet Month Breakpoint: understated month heading + thin rule
+      pageCtrl.ensureSpace(44, repeatHdr);
+      const mY = doc.y + 5;
       const monthDest = `${destPrefix}month-${mg.key}`;
       doc.addNamedDestination(monthDest);
       if (yOutline) yOutline.addItem(mg.label);
 
       doc.save();
-      doc.rect(36, mBannerY, contentW, 18).fill('#e2e8f0');
-      doc.rect(36, mBannerY, 3, 18).fill('#0f172a');
-      doc.font('Helvetica-Bold').fontSize(8).fillColor('#0f172a')
-        .text(mg.label, 45, mBannerY + 5, { lineBreak: false });
-
-      const mSummary = `${mg.billsCount} Bills (${formatRs(mg.billsTotal)})  •  ${mg.paymentsCount} Pmts (${formatRs(mg.paymentsTotal)})  •  Closing: ${formatRs(mg.closingBalance)}`;
-      doc.font('Helvetica-Bold').fontSize(7).fillColor('#334155')
-        .text(mSummary, 165, mBannerY + 5.5, { width: contentW - 135, align: 'right', lineBreak: false });
+      doc.font('Helvetica-Bold').fontSize(8).fillColor(PALETTE.inkSecondary)
+        .text(mg.label, PAGE.marginX, mY, { width: 130, lineBreak: false });
+      const mBillsLbl = mg.billsCount === 1 ? 'Bill' : 'Bills';
+      const mPmtsLbl = mg.paymentsCount === 1 ? 'Pmt' : 'Pmts';
+      const mRollup = `${mg.billsCount} ${mBillsLbl} ${formatCompactRs(mg.billsTotal)}   ·   ${mg.paymentsCount} ${mPmtsLbl} ${formatCompactRs(mg.paymentsTotal)}   ·   Bal ${formatCompactRs(mg.closingBalance)}`;
+      doc.font('Helvetica').fontSize(7).fillColor(PALETTE.inkMuted)
+        .text(mRollup, PAGE.marginX + 135, mY + 0.5, { width: contentW - 135, align: 'right', lineBreak: false, ellipsis: true });
+      drawHorizontalRule(doc, mY + 13, contentW, PALETTE.ruleMedium, 0.5);
       doc.restore();
-      doc.y = mBannerY + 19;
+      doc.y = mY + 16;
+      pageCtrl.markUsed();
 
-      // Rows inside this month
-      for (let i = 0; i < mg.rows.length; i++) {
-        const row = mg.rows[i];
-        ensureSpace(19, true);
+      for (const row of mg.rows) {
+        pageCtrl.ensureSpace(22, repeatHdr);
         const rY = doc.y;
-        const rowBg = i % 2 === 0 ? '#ffffff' : '#f8fafc';
+        const rowToken = row.customerToken || fallbackToken;
+        let docUrl = null;
+        if (baseUrl && rowToken && row.id) {
+          docUrl = row.kind === 'BILL'
+            ? `${baseUrl}/api/billing/public/ledger/${encodeURIComponent(rowToken)}/invoice/${encodeURIComponent(row.id)}.pdf`
+            : `${baseUrl}/api/billing/public/ledger/${encodeURIComponent(rowToken)}/payment/${encodeURIComponent(row.id)}.pdf`;
+        }
 
         doc.save();
-        doc.rect(36, rY, contentW, 17).fill(rowBg);
-        doc.strokeColor('#e2e8f0').lineWidth(0.5).moveTo(36, rY + 17).lineTo(pageW - 36, rY + 17).stroke();
+        const typeColor = row.kind === 'BILL' ? PALETTE.ink : (row.kind === 'CREDIT_NOTE' ? '#92400e' : PALETTE.credit);
 
-        doc.font('Helvetica').fontSize(7.5).fillColor('#1e293b')
-          .text(formatDateDisplay(row.date), 42, rY + 5, { width: 58, lineBreak: false });
+        if (includeCustomerCol) {
+          doc.font('Helvetica').fontSize(8).fillColor(PALETTE.inkSecondary)
+            .text(formatDateDisplay(row.date), PAGE.marginX, rY + 6, { width: 58, lineBreak: false });
+          doc.font('Helvetica-Bold').fontSize(8).fillColor(PALETTE.ink)
+            .text(String(row.customerName || '').slice(0, 26), PAGE.marginX + 60, rY + 6, { width: 118, lineBreak: false, ellipsis: true });
+          doc.font('Helvetica').fontSize(7.8).fillColor(typeColor)
+            .text(row.type, PAGE.marginX + 180, rY + 6, { width: 48, lineBreak: false });
 
-        const typeColor = row.type === 'BILL' ? '#0f172a' : (row.type === 'CREDIT NOTE' ? '#b45309' : '#047857');
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(typeColor)
-          .text(row.type, 102, rY + 5, { width: 58, lineBreak: false });
-
-        // Clickable reference link to individual Invoice/Payment PDF
-        let docUrl = null;
-        if (baseUrl && token && row.id) {
-          docUrl = row.type === 'BILL'
-            ? `${baseUrl}/api/billing/public/ledger/${encodeURIComponent(token)}/invoice/${encodeURIComponent(row.id)}.pdf`
-            : `${baseUrl}/api/billing/public/ledger/${encodeURIComponent(token)}/payment/${encodeURIComponent(row.id)}.pdf`;
-        }
-
-        if (docUrl) {
-          const refText = String(row.ref).slice(0, 22);
-          const refW = Math.min(95, doc.widthOfString(refText));
-          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#1d4ed8')
-            .text(refText, 162, rY + 5, { width: 96, underline: true, lineBreak: false });
-          doc.link(160, rY + 2, refW + 24, 13, docUrl);
-          doc.font('Helvetica-Bold').fontSize(6.5).fillColor('#2563eb')
-            .text('[PDF]', 162 + refW + 4, rY + 5.5, { lineBreak: false });
+          if (docUrl) {
+            drawUnderlineLink(doc, String(row.ref).slice(0, 18), PAGE.marginX + 230, rY + 6, 92, docUrl, {
+              font: 'Helvetica-Bold',
+              fontSize: 8,
+              color: PALETTE.link
+            });
+          } else {
+            doc.font('Helvetica').fontSize(8).fillColor(PALETTE.ink)
+              .text(String(row.ref).slice(0, 18), PAGE.marginX + 230, rY + 6, { width: 92, lineBreak: false, ellipsis: true });
+          }
         } else {
-          doc.font('Helvetica').fontSize(7.5).fillColor('#0f172a')
-            .text(String(row.ref).slice(0, 24), 162, rY + 5, { width: 120, lineBreak: false });
+          doc.font('Helvetica').fontSize(8).fillColor(PALETTE.inkSecondary)
+            .text(formatDateDisplay(row.date), PAGE.marginX, rY + 6, { width: 62, lineBreak: false });
+          doc.font('Helvetica-Bold').fontSize(8).fillColor(typeColor)
+            .text(row.type, PAGE.marginX + 64, rY + 6, { width: 62, lineBreak: false });
+
+          if (docUrl) {
+            drawUnderlineLink(doc, String(row.ref).slice(0, 24), PAGE.marginX + 128, rY + 6, 122, docUrl, {
+              font: 'Helvetica-Bold',
+              fontSize: 8,
+              color: PALETTE.link
+            });
+          } else {
+            doc.font('Helvetica').fontSize(8).fillColor(PALETTE.ink)
+              .text(String(row.ref).slice(0, 24), PAGE.marginX + 128, rY + 6, { width: 122, lineBreak: false, ellipsis: true });
+          }
+
+          doc.font('Helvetica').fontSize(7.2).fillColor(PALETTE.inkMuted)
+            .text(String(row.status || '—').slice(0, 18), PAGE.marginX + 252, rY + 6.5, { width: 70, lineBreak: false, ellipsis: true });
         }
 
-        doc.font('Helvetica').fontSize(6.8).fillColor('#475569')
-          .text(String(row.status || '-').slice(0, 18), 284, rY + 5.5, { width: 78, lineBreak: false });
+        doc.font('Helvetica').fontSize(8.2).fillColor(row.debit > 0 ? PALETTE.ink : PALETTE.inkFaint)
+          .text(row.debit > 0 ? formatCompactRs(row.debit) : '—', PAGE.marginX + 324, rY + 6, { width: 60, align: 'right', lineBreak: false });
+        doc.font('Helvetica').fontSize(8.2).fillColor(row.credit > 0 ? PALETTE.credit : PALETTE.inkFaint)
+          .text(row.credit > 0 ? formatCompactRs(row.credit) : '—', PAGE.marginX + 386, rY + 6, { width: 60, align: 'right', lineBreak: false });
+        doc.font('Helvetica-Bold').fontSize(8.2).fillColor(PALETTE.ink)
+          .text(formatCompactRs(row.runningBalance), PAGE.marginX + 448, rY + 6, { width: 63, align: 'right', lineBreak: false });
 
-        doc.font('Helvetica').fontSize(7.5).fillColor('#0f172a')
-          .text(row.debit > 0 ? formatRs(row.debit) : '-', 364, rY + 5, { width: 62, align: 'right', lineBreak: false });
-        doc.font('Helvetica').fontSize(7.5).fillColor('#047857')
-          .text(row.credit > 0 ? formatRs(row.credit) : '-', 428, rY + 5, { width: 62, align: 'right', lineBreak: false });
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#0f172a')
-          .text(formatRs(row.runningBalance), 492, rY + 5, { width: 62, align: 'right', lineBreak: false });
-
+        drawHorizontalRule(doc, rY + 20, contentW, PALETTE.ruleLight, 0.4);
         doc.restore();
-        doc.y = rY + 17;
+        doc.y = rY + 21;
+        pageCtrl.markUsed();
       }
     }
   }
@@ -470,12 +720,12 @@ function generateCustomerLedgerPdfBuffer({ customer, bills, payments, appSetting
     try {
       const doc = new PDFDocument({
         size: 'A4',
-        margins: { top: 36, bottom: 16, left: 36, right: 36 },
-        bufferPages: false,
+        bufferPages: true,
+        margins: { top: PAGE.marginTop, bottom: 12, left: PAGE.marginX, right: PAGE.marginX },
         info: {
           Title: `Ledger Statement - ${customer.name || customer.customerName || 'Customer'}`,
           Author: appSettings.company_name || 'UTKAL CHEMICAL AUSHADHALAYA',
-          Subject: 'Interactive Customer Statement of Account'
+          Subject: 'Customer Statement of Account'
         }
       });
 
@@ -484,8 +734,7 @@ function generateCustomerLedgerPdfBuffer({ customer, bills, payments, appSetting
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      const pageW = doc.page.width;
-      const contentW = pageW - 72;
+      const pageCtrl = createPageController(doc);
       const companyName = appSettings.company_name || 'UTKAL CHEMICAL AUSHADHALAYA';
       const companyPhone = appSettings.company_phone || '';
       const companyEmail = appSettings.company_email || '';
@@ -493,116 +742,101 @@ function generateCustomerLedgerPdfBuffer({ customer, bills, payments, appSetting
       const portalUrl = baseUrl && token ? `${baseUrl}/ledger/${encodeURIComponent(token)}` : null;
       const payUrl = portalUrl ? `${portalUrl}#pay` : null;
 
-      const pageTracker = { count: 1 };
       doc.addNamedDestination('doc-top');
-      drawFooter(doc, { pageNum: 1, companyName, portalUrl, topDest: 'doc-top' });
+      doc.outline.addItem('Account Summary');
+      const stmtOutline = doc.outline.addItem('Statement Timeline');
 
-      const rootSummaryOutline = doc.outline.addItem('Summary & Quick Links');
-      const stmtOutline = doc.outline.addItem('Chronological Statement');
-      void rootSummaryOutline;
-
-      // Top Header Banner
-      doc.save();
-      doc.rect(36, 36, contentW, 64).fill('#0f172a');
-      doc.font('Helvetica-Bold').fontSize(16).fillColor('#ffffff').text(companyName.toUpperCase(), 48, 46);
-      doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#94a3b8').text('INTERACTIVE CUSTOMER STATEMENT OF ACCOUNT', 48, 66);
-
-      let contactLineY = 80;
-      if (companyPhone) {
-        const phText = `Tel: ${companyPhone}`;
-        const phW = doc.widthOfString(phText);
-        doc.font('Helvetica').fontSize(7.5).fillColor('#93c5fd').text(phText, 48, contactLineY, { underline: true, lineBreak: false });
-        doc.link(48, contactLineY - 2, phW, 11, `tel:${companyPhone.replace(/\s+/g, '')}`);
-      }
-      if (companyEmail) {
-        const emX = companyPhone ? 170 : 48;
-        const emText = `Email: ${companyEmail}`;
-        const emW = doc.widthOfString(emText);
-        doc.font('Helvetica').fontSize(7.5).fillColor('#93c5fd').text(emText, emX, contactLineY, { underline: true, lineBreak: false });
-        doc.link(emX, contactLineY - 2, emW, 11, `mailto:${companyEmail}`);
-      }
-
-      // Period & Generated badge on right
-      const periodLabel = getTimeFilterLabel(filter);
-      doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff')
-        .text(`PERIOD: ${periodLabel}`, 340, 48, { width: contentW - 316, align: 'right', lineBreak: false });
-      doc.font('Helvetica').fontSize(7.5).fillColor('#cbd5e1')
-        .text(`GENERATED: ${formatDateDisplay(new Date())}`, 340, 62, { width: contentW - 316, align: 'right', lineBreak: false });
-      doc.restore();
-
-      // Customer Info + Action Links Bar
-      const infoY = 108;
-      const custName = customer.name || customer.customerName || 'Customer';
       const currentDue = Number(customer.current_due !== undefined ? customer.current_due : (customer.amountDue || 0));
+      const statusLabel = currentDue > 0 ? 'Balance Due' : (currentDue < 0 ? 'Credit Balance' : 'Settled');
+      const statusColor = currentDue > 0 ? PALETTE.due : PALETTE.credit;
+
+      drawMasthead(doc, pageCtrl, {
+        companyName,
+        companyPhone,
+        companyEmail,
+        subtitle: 'Customer Statement of Account',
+        periodLabel: getTimeFilterLabel(filter),
+        statusLabel,
+        statusColor
+      });
+
+      // Customer Identity + Clean Outlined Interactive Links
+      const custName = customer.name || customer.customerName || 'Customer';
+      const custY = doc.y;
+      const pageW = doc.page.width;
+      const contentW = pageW - PAGE.marginX * 2;
+      doc.save();
+      doc.font('Helvetica-Bold').fontSize(13).fillColor(PALETTE.ink)
+        .text(custName, PAGE.marginX, custY, { width: 290, lineBreak: false, ellipsis: true });
+      const metaDetails = [
+        customer.phone ? `Tel: ${customer.phone}` : null,
+        customer.gstin ? `GSTIN: ${customer.gstin}` : null
+      ].filter(Boolean).join('   ·   ') || 'Account Ledger';
+      doc.font('Helvetica').fontSize(8).fillColor(PALETTE.inkMuted)
+        .text(metaDetails, PAGE.marginX, custY + 17, { width: 290, lineBreak: false, ellipsis: true });
+
+      // Subtle outlined action pills (ink-safe!)
+      let actionX = pageW - PAGE.marginX;
+      if (payUrl && currentDue > 0) {
+        const payW = 86;
+        actionX -= payW;
+        doc.roundedRect(actionX, custY + 2, payW, 20, 3).lineWidth(0.9).strokeColor(PALETTE.credit).stroke();
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(PALETTE.credit)
+          .text('Pay Online >', actionX, custY + 8, { width: payW, align: 'center', lineBreak: false });
+        doc.link(actionX, custY + 2, payW, 20, payUrl);
+        actionX -= 8;
+      }
+      if (portalUrl) {
+        const portW = 94;
+        actionX -= portW;
+        doc.roundedRect(actionX, custY + 2, portW, 20, 3).lineWidth(0.9).strokeColor(PALETTE.link).stroke();
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(PALETTE.link)
+          .text('Live Portal >', actionX, custY + 8, { width: portW, align: 'center', lineBreak: false });
+        doc.link(actionX, custY + 2, portW, 20, portalUrl);
+      }
+      doc.restore();
+      doc.y = custY + 34;
+
       const openingBal = Number(customer.opening_balance || 0);
       const totalDebit = (bills || []).reduce((s, b) => s + Number(b.amount ?? b.grand_total ?? b.total_amount ?? 0), 0);
       const totalCredit = (payments || []).reduce((s, p) => s + Number(p.type === 'CREDIT_NOTE' ? (p.credit_amount ?? p.amount ?? 0) : (p.amount ?? 0)), 0);
 
-      doc.save();
-      doc.rect(36, infoY, contentW, 44).fillAndStroke('#f8fafc', '#cbd5e1');
-      doc.font('Helvetica-Bold').fontSize(12).fillColor('#0f172a').text(custName, 46, infoY + 8, { width: 270, lineBreak: false });
-      doc.font('Helvetica').fontSize(8).fillColor('#475569').text(
-        [customer.phone ? `Ph: ${customer.phone}` : null, customer.gstin ? `GSTIN: ${customer.gstin}` : null].filter(Boolean).join('  |  ') || 'Customer Account',
-        46, infoY + 25, { width: 270, lineBreak: false }
-      );
+      drawKeyFiguresStrip(doc, pageCtrl, [
+        { label: 'Opening Balance', value: formatRs(openingBal), sub: 'Initial Balance' },
+        { label: 'Total Billed', value: formatRs(totalDebit), sub: `${(bills || []).length} Invoices` },
+        { label: 'Payments & Credits', value: formatRs(totalCredit), sub: `${(payments || []).length} Receipts`, color: PALETTE.credit },
+        {
+          label: 'Balance Due',
+          value: formatRs(Math.abs(currentDue)) + (currentDue < 0 ? ' CR' : ''),
+          sub: currentDue > 0 ? 'Payable' : 'Account Clear',
+          color: currentDue > 0 ? PALETTE.due : PALETTE.credit
+        }
+      ]);
 
-      // Interactive Action Buttons inside PDF
-      let btnX = pageW - 46;
-      if (payUrl && currentDue > 0) {
-        const payLabel = 'PAY NOW ONLINE >';
-        const payW = 104;
-        btnX -= payW;
-        doc.roundedRect(btnX, infoY + 11, payW, 22, 3).fill('#059669');
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff').text(payLabel, btnX, infoY + 18, { width: payW, align: 'center', lineBreak: false });
-        doc.link(btnX, infoY + 11, payW, 22, payUrl);
-        btnX -= 8;
-      }
-      if (portalUrl) {
-        const portLabel = 'OPEN LIVE PORTAL >';
-        const portW = 112;
-        btnX -= portW;
-        doc.roundedRect(btnX, infoY + 11, portW, 22, 3).fill('#1d4ed8');
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff').text(portLabel, btnX, infoY + 18, { width: portW, align: 'center', lineBreak: false });
-        doc.link(btnX, infoY + 11, portW, 22, portalUrl);
-      }
-      doc.restore();
+      const { visibleRows, broughtForward } = buildChronologicalRows(customer, bills, payments, filter);
+      const yearGroups = groupRowsByYearAndMonth(visibleRows, broughtForward);
 
-      // 4 Summary Cards
-      const cardY = 160;
-      const cardGap = 8;
-      const cardW = (contentW - cardGap * 3) / 4;
-      const cards = [
-        { label: 'TOTAL PURCHASES', val: formatRs(totalDebit), sub: `${(bills || []).length} Bills`, bg: '#ffffff', fg: '#0f172a' },
-        { label: 'TOTAL PAYMENTS', val: formatRs(totalCredit), sub: `${(payments || []).length} Receipts`, bg: '#ffffff', fg: '#047857' },
-        { label: 'OPENING BALANCE', val: formatRs(openingBal), sub: 'Brought Forward', bg: '#ffffff', fg: '#334155' },
-        { label: 'CURRENT OUTSTANDING', val: formatRs(Math.abs(currentDue)) + (currentDue < 0 ? ' CR' : ''), sub: currentDue > 0 ? 'Payment Due' : 'Settled', bg: currentDue > 0 ? '#fef2f2' : '#ecfdf5', fg: currentDue > 0 ? '#b91c1c' : '#047857' }
-      ];
+      drawJumpIndexLine(doc, pageCtrl, yearGroups, '');
 
-      cards.forEach((c, idx) => {
-        const cx = 36 + idx * (cardW + cardGap);
-        doc.save();
-        doc.rect(cx, cardY, cardW, 46).fillAndStroke(c.bg, '#cbd5e1');
-        doc.font('Helvetica-Bold').fontSize(6.8).fillColor('#64748b').text(c.label, cx + 8, cardY + 7, { width: cardW - 16, lineBreak: false });
-        doc.font('Helvetica-Bold').fontSize(10.5).fillColor(c.fg).text(c.val, cx + 8, cardY + 19, { width: cardW - 16, lineBreak: false });
-        doc.font('Helvetica').fontSize(7).fillColor('#64748b').text(c.sub, cx + 8, cardY + 34, { width: cardW - 16, lineBreak: false });
-        doc.restore();
-      });
+      doc.font('Helvetica-Oblique').fontSize(7).fillColor(PALETTE.inkMuted)
+        .text('Tip: Click any blue reference number below to open its Invoice or Receipt PDF.', PAGE.marginX, doc.y, {
+          width: contentW,
+          lineBreak: false
+        });
+      doc.y += 12;
 
-      doc.y = cardY + 58;
-
-      renderCustomerStatementSection(doc, {
-        customer,
-        bills,
-        payments,
+      renderYearAndMonthGroupedRows(doc, pageCtrl, {
+        yearGroups,
+        broughtForward,
+        openingLabel: filter.timeFilter && filter.timeFilter !== 'all' ? 'Balance Brought Forward' : 'Opening Balance',
         baseUrl,
-        filter,
-        companyName,
         parentOutline: stmtOutline,
         destPrefix: '',
-        topDest: 'doc-top',
-        pageTracker
+        includeCustomerCol: false,
+        fallbackToken: token
       });
 
+      applyAllPageFooters(doc, { companyName, portalUrl, topDest: 'doc-top' });
       doc.end();
     } catch (err) {
       reject(err);
@@ -610,17 +844,235 @@ function generateCustomerLedgerPdfBuffer({ customer, bills, payments, appSetting
   });
 }
 
-function generateAllCustomersLedgerPdfBuffer({ customers = [], appSettings = {}, baseUrl = '', filter = {} }) {
+function buildAllCustomersConsolidatedRows(customers = [], filter = {}) {
+  const combined = [];
+  let totalOpening = 0;
+
+  customers.forEach(c => {
+    totalOpening += Number(c.opening_balance || 0);
+    const custName = c.customerName || c.name || 'Customer';
+    const token = c.ledger_token || c.token || null;
+    const custId = c.customer_id || c.id;
+
+    (c.bills || []).forEach(b => {
+      combined.push({
+        id: b.id,
+        customerId: custId,
+        customerName: custName,
+        customerToken: token,
+        date: parseDateSafe(b.invoice_date || b.created_at),
+        type: 'Invoice',
+        kind: 'BILL',
+        ref: b.invoice_no || `INV-${b.id}`,
+        debit: Number(b.amount ?? b.grand_total ?? b.total_amount ?? 0),
+        credit: 0
+      });
+    });
+
+    (c.payments || []).forEach(p => {
+      const isCredit = p.type === 'CREDIT_NOTE';
+      const amt = Number(isCredit ? (p.credit_amount ?? p.amount ?? 0) : (p.amount ?? 0));
+      combined.push({
+        id: p.id,
+        customerId: custId,
+        customerName: custName,
+        customerToken: token,
+        date: parseDateSafe(p.payment_date || p.created_at),
+        type: isCredit ? 'Credit Note' : 'Payment',
+        kind: isCredit ? 'CREDIT_NOTE' : 'PAYMENT',
+        ref: p.reference_number || (isCredit ? `CN-${p.id}` : `PMT-${p.id}`),
+        debit: 0,
+        credit: amt
+      });
+    });
+  });
+
+  combined.sort((a, b) => a.date - b.date);
+
+  const searchQ = String(filter.search || '').trim().toLowerCase();
+  let runningBalance = totalOpening;
+  let broughtForward = totalOpening;
+  const visibleRows = [];
+
+  for (const item of combined) {
+    if (item.kind === 'BILL') runningBalance += item.debit;
+    else runningBalance -= item.credit;
+
+    const inPeriod = matchesTimeFilter(item.date, filter);
+    const inSearch = !searchQ ||
+      item.ref.toLowerCase().includes(searchQ) ||
+      item.customerName.toLowerCase().includes(searchQ) ||
+      item.type.toLowerCase().includes(searchQ);
+
+    if (!inPeriod) {
+      if (visibleRows.length === 0) broughtForward = runningBalance;
+      continue;
+    }
+
+    if (inSearch) {
+      visibleRows.push({
+        ...item,
+        runningBalance,
+        year: item.date.getFullYear(),
+        month: item.date.getMonth()
+      });
+    }
+  }
+
+  return { visibleRows, broughtForward, totalOpening };
+}
+
+function drawDirectoryTable(doc, pageCtrl, customers, baseUrl) {
+  const contentW = doc.page.width - PAGE.marginX * 2;
+
+  const drawDirHeader = () => {
+    const y = doc.y;
+    doc.save();
+    drawHorizontalRule(doc, y, contentW, PALETTE.ruleStrong, 0.9);
+    drawHorizontalRule(doc, y + 20, contentW, PALETTE.ruleMedium, 0.6);
+    doc.font('Helvetica-Bold').fontSize(7).fillColor(PALETTE.inkSecondary);
+    doc.text('CUSTOMER (CLICK TO JUMP)', PAGE.marginX, y + 6, { width: 172, lineBreak: false });
+    doc.text('OPENING', PAGE.marginX + 174, y + 6, { width: 64, align: 'right', lineBreak: false });
+    doc.text('BILLED', PAGE.marginX + 240, y + 6, { width: 68, align: 'right', lineBreak: false });
+    doc.text('COLLECTED', PAGE.marginX + 310, y + 6, { width: 68, align: 'right', lineBreak: false });
+    doc.text('BALANCE DUE', PAGE.marginX + 380, y + 6, { width: 74, align: 'right', lineBreak: false });
+    doc.text('PORTAL', PAGE.marginX + 458, y + 6, { width: 53, align: 'right', lineBreak: false });
+    doc.restore();
+    doc.y = y + 22;
+    pageCtrl.markUsed();
+  };
+
+  pageCtrl.ensureSpace(44);
+  doc.font('Helvetica-Bold').fontSize(8.5).fillColor(PALETTE.ink)
+    .text('CUSTOMER DIRECTORY', PAGE.marginX, doc.y, { width: contentW, lineBreak: false });
+  doc.y += 14;
+  drawDirHeader();
+
+  customers.forEach(c => {
+    pageCtrl.ensureSpace(22, drawDirHeader);
+    const rY = doc.y;
+    const custId = c.customer_id || c.id;
+    const name = c.customerName || c.name || 'Customer';
+    const due = Number(c.amountDue ?? c.current_due ?? 0);
+    const token = c.ledger_token || c.token;
+    const portalUrl = baseUrl && token ? `${baseUrl}/ledger/${encodeURIComponent(token)}` : null;
+
+    doc.save();
+    drawUnderlineLink(doc, name.slice(0, 34), PAGE.marginX, rY + 6, 172, `cust-${custId}`, {
+      isInternal: true,
+      font: 'Helvetica-Bold',
+      fontSize: 8,
+      color: PALETTE.link
+    });
+
+    doc.font('Helvetica').fontSize(8).fillColor(PALETTE.inkSecondary)
+      .text(formatCompactRs(c.opening_balance || 0), PAGE.marginX + 174, rY + 6, { width: 64, align: 'right', lineBreak: false });
+    doc.font('Helvetica').fontSize(8).fillColor(PALETTE.ink)
+      .text(formatCompactRs(c.total_debit || 0), PAGE.marginX + 240, rY + 6, { width: 68, align: 'right', lineBreak: false });
+    doc.font('Helvetica').fontSize(8).fillColor(PALETTE.credit)
+      .text(formatCompactRs(c.total_credit || 0), PAGE.marginX + 310, rY + 6, { width: 68, align: 'right', lineBreak: false });
+    doc.font('Helvetica-Bold').fontSize(8).fillColor(due > 0 ? PALETTE.due : PALETTE.credit)
+      .text(formatCompactRs(due), PAGE.marginX + 380, rY + 6, { width: 74, align: 'right', lineBreak: false });
+
+    if (portalUrl) {
+      drawUnderlineLink(doc, 'Open', PAGE.marginX + 458, rY + 6, 53, portalUrl, {
+        align: 'right',
+        font: 'Helvetica-Bold',
+        fontSize: 7.5,
+        color: PALETTE.link
+      });
+    } else {
+      doc.font('Helvetica').fontSize(7.5).fillColor(PALETTE.inkFaint)
+        .text('—', PAGE.marginX + 458, rY + 6, { width: 53, align: 'right', lineBreak: false });
+    }
+
+    drawHorizontalRule(doc, rY + 20, contentW, PALETTE.ruleLight, 0.4);
+    doc.restore();
+    doc.y = rY + 21;
+    pageCtrl.markUsed();
+  });
+}
+
+function renderSeparateCustomerSections(doc, pageCtrl, { customers, baseUrl, filter, parentOutline }) {
+  const pageW = doc.page.width;
+  const contentW = pageW - PAGE.marginX * 2;
+
+  for (const c of customers) {
+    pageCtrl.newPage();
+
+    const custId = c.customer_id || c.id;
+    const name = c.customerName || c.name || 'Customer';
+    const token = c.ledger_token || c.token;
+    const portalUrl = baseUrl && token ? `${baseUrl}/ledger/${encodeURIComponent(token)}` : null;
+    const due = Number(c.amountDue ?? c.current_due ?? 0);
+
+    doc.addNamedDestination(`cust-${custId}`);
+    const custOutline = parentOutline ? parentOutline.addItem(name) : null;
+
+    // Clean editorial customer section header (ink-safe!)
+    const hY = doc.y;
+    doc.save();
+    doc.font('Helvetica-Bold').fontSize(12.5).fillColor(PALETTE.ink)
+      .text(name, PAGE.marginX, hY, { width: 320, lineBreak: false, ellipsis: true });
+    doc.font('Helvetica').fontSize(8).fillColor(PALETTE.inkSecondary)
+      .text(
+        `Opening: ${formatRs(c.opening_balance || 0)}   ·   Billed: ${formatRs(c.total_debit || 0)}   ·   Collected: ${formatRs(c.total_credit || 0)}   ·   Due: ${formatRs(due)}`,
+        PAGE.marginX, hY + 17, { width: 390, lineBreak: false, ellipsis: true }
+      );
+
+    if (portalUrl) {
+      const portW = 86;
+      const px = pageW - PAGE.marginX - portW;
+      doc.roundedRect(px, hY + 2, portW, 18, 3).lineWidth(0.8).strokeColor(PALETTE.link).stroke();
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(PALETTE.link)
+        .text('Live Portal >', px, hY + 7.5, { width: portW, align: 'center', lineBreak: false });
+      doc.link(px, hY + 2, portW, 18, portalUrl);
+    }
+
+    drawHorizontalRule(doc, hY + 32, contentW, PALETTE.ruleStrong, 0.9);
+    doc.restore();
+    doc.y = hY + 40;
+    pageCtrl.markUsed();
+
+    const { visibleRows, broughtForward } = buildChronologicalRows(c, c.bills || [], c.payments || [], filter);
+    const yearGroups = groupRowsByYearAndMonth(visibleRows, broughtForward);
+
+    drawJumpIndexLine(doc, pageCtrl, yearGroups, `c${custId}-`);
+
+    renderYearAndMonthGroupedRows(doc, pageCtrl, {
+      yearGroups,
+      broughtForward,
+      openingLabel: filter.timeFilter && filter.timeFilter !== 'all' ? 'Balance Brought Forward' : 'Opening Balance',
+      baseUrl,
+      parentOutline: custOutline,
+      destPrefix: `c${custId}-`,
+      includeCustomerCol: false,
+      fallbackToken: token
+    });
+  }
+}
+
+function generateAllCustomersLedgerPdfBuffer({ customers = [], appSettings = {}, baseUrl = '', filter = {}, mode = 'consolidated' }) {
   return new Promise((resolve, reject) => {
     try {
+      const normalizedMode = ['consolidated', 'separate', 'both'].includes(String(mode || '').toLowerCase())
+        ? String(mode).toLowerCase()
+        : 'consolidated';
+
+      const modeTitleMap = {
+        consolidated: 'All Customers — Consolidated Chronological Ledger',
+        separate: 'All Customers — Customer-Wise Statements',
+        both: 'All Customers — Consolidated & Customer-Wise Ledger'
+      };
+
       const doc = new PDFDocument({
         size: 'A4',
-        margins: { top: 36, bottom: 16, left: 36, right: 36 },
-        bufferPages: false,
+        bufferPages: true,
+        margins: { top: PAGE.marginTop, bottom: 12, left: PAGE.marginX, right: PAGE.marginX },
         info: {
-          Title: 'Consolidated All-Customers Ledger Statement',
+          Title: modeTitleMap[normalizedMode],
           Author: appSettings.company_name || 'UTKAL CHEMICAL AUSHADHALAYA',
-          Subject: 'Consolidated Interactive Ledger Report'
+          Subject: 'All Customers Ledger Statement'
         }
       });
 
@@ -629,160 +1081,91 @@ function generateAllCustomersLedgerPdfBuffer({ customers = [], appSettings = {},
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      const pageW = doc.page.width;
-      const contentW = pageW - 72;
-      const bottomLimit = doc.page.height - 46;
+      const pageCtrl = createPageController(doc);
       const companyName = appSettings.company_name || 'UTKAL CHEMICAL AUSHADHALAYA';
-      const pageTracker = { count: 1 };
+      const companyPhone = appSettings.company_phone || '';
+      const companyEmail = appSettings.company_email || '';
 
       doc.addNamedDestination('doc-top');
-      drawFooter(doc, { pageNum: 1, companyName, portalUrl: null, topDest: 'doc-top' });
-
-      const dirOutline = doc.outline.addItem('Global Summary & Directory');
-      const custsOutline = doc.outline.addItem('Customer Statements');
-      void dirOutline;
-
-      // Top Header
-      doc.save();
-      doc.rect(36, 36, contentW, 56).fill('#0f172a');
-      doc.font('Helvetica-Bold').fontSize(15).fillColor('#ffffff').text(companyName.toUpperCase(), 48, 46);
-      doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#94a3b8').text('CONSOLIDATED ALL-CUSTOMERS INTERACTIVE LEDGER', 48, 66);
-      doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff')
-        .text(`PERIOD: ${getTimeFilterLabel(filter)}`, 340, 48, { width: contentW - 316, align: 'right', lineBreak: false });
-      doc.font('Helvetica').fontSize(7.5).fillColor('#cbd5e1')
-        .text(`GENERATED: ${formatDateDisplay(new Date())}`, 340, 62, { width: contentW - 316, align: 'right', lineBreak: false });
-      doc.restore();
 
       const totalDue = customers.reduce((s, c) => s + Number(c.amountDue ?? c.current_due ?? 0), 0);
       const totalDebit = customers.reduce((s, c) => s + Number(c.total_debit ?? 0), 0);
       const totalCredit = customers.reduce((s, c) => s + Number(c.total_credit ?? 0), 0);
 
-      const cardY = 100;
-      const cardGap = 8;
-      const cardW = (contentW - cardGap * 3) / 4;
-      const cards = [
-        { label: 'CUSTOMERS', val: String(customers.length), fg: '#0f172a', bg: '#ffffff' },
-        { label: 'TOTAL BILLED', val: formatRs(totalDebit), fg: '#0f172a', bg: '#ffffff' },
-        { label: 'TOTAL COLLECTED', val: formatRs(totalCredit), fg: '#047857', bg: '#ffffff' },
-        { label: 'TOTAL OUTSTANDING', val: formatRs(totalDue), fg: totalDue > 0 ? '#b91c1c' : '#047857', bg: totalDue > 0 ? '#fef2f2' : '#ecfdf5' }
-      ];
-
-      cards.forEach((c, idx) => {
-        const cx = 36 + idx * (cardW + cardGap);
-        doc.save();
-        doc.rect(cx, cardY, cardW, 42).fillAndStroke(c.bg, '#cbd5e1');
-        doc.font('Helvetica-Bold').fontSize(6.8).fillColor('#64748b').text(c.label, cx + 8, cardY + 7, { width: cardW - 16, lineBreak: false });
-        doc.font('Helvetica-Bold').fontSize(10.5).fillColor(c.fg).text(c.val, cx + 8, cardY + 20, { width: cardW - 16, lineBreak: false });
-        doc.restore();
+      drawMasthead(doc, pageCtrl, {
+        companyName,
+        companyPhone,
+        companyEmail,
+        subtitle: modeTitleMap[normalizedMode],
+        periodLabel: getTimeFilterLabel(filter),
+        statusLabel: `${customers.length} Customers`,
+        statusColor: PALETTE.inkSecondary
       });
 
-      // Directory Table Header
-      let dirY = cardY + 54;
-      doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0f172a').text('CUSTOMER DIRECTORY (CLICK CUSTOMER NAME TO JUMP TO STATEMENT):', 36, dirY);
-      dirY += 14;
+      drawKeyFiguresStrip(doc, pageCtrl, [
+        { label: 'Active Customers', value: String(customers.length), sub: 'In Scope' },
+        { label: 'Total Billed', value: formatRs(totalDebit), sub: 'Sales Volume' },
+        { label: 'Total Collected', value: formatRs(totalCredit), sub: 'Payments & Credits', color: PALETTE.credit },
+        { label: 'Net Outstanding', value: formatRs(totalDue), sub: 'Across All Accounts', color: totalDue > 0 ? PALETTE.due : PALETTE.credit }
+      ]);
 
-      const drawDirHeader = (y) => {
-        doc.save();
-        doc.rect(36, y, contentW, 18).fill('#1e293b');
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff');
-        doc.text('CUSTOMER NAME', 42, y + 5, { width: 170, lineBreak: false });
-        doc.text('BILLED', 214, y + 5, { width: 70, align: 'right', lineBreak: false });
-        doc.text('COLLECTED', 288, y + 5, { width: 70, align: 'right', lineBreak: false });
-        doc.text('BALANCE DUE', 362, y + 5, { width: 76, align: 'right', lineBreak: false });
-        doc.text('STATUS', 444, y + 5, { width: 52, lineBreak: false });
-        doc.text('PORTAL', 500, y + 5, { width: 52, align: 'right', lineBreak: false });
-        doc.restore();
-        return y + 18;
-      };
+      if (normalizedMode === 'consolidated' || normalizedMode === 'both') {
+        const masterOutline = doc.outline.addItem(
+          normalizedMode === 'both' ? 'Part 1: Consolidated Master List' : 'Consolidated Master Ledger'
+        );
 
-      dirY = drawDirHeader(dirY);
-      doc.y = dirY;
+        const { visibleRows, broughtForward } = buildAllCustomersConsolidatedRows(customers, filter);
+        const yearGroups = groupRowsByYearAndMonth(visibleRows, broughtForward);
 
-      customers.forEach((c, idx) => {
-        if (doc.y + 18 > bottomLimit) {
-          doc.addPage();
-          pageTracker.count++;
-          drawFooter(doc, { pageNum: pageTracker.count, companyName, portalUrl: null, topDest: 'doc-top' });
-          doc.y = drawDirHeader(36);
+        if (normalizedMode === 'both') {
+          doc.font('Helvetica-Bold').fontSize(9).fillColor(PALETTE.ink)
+            .text('PART 1 — CONSOLIDATED CHRONOLOGICAL LIST (ALL CUSTOMERS)', PAGE.marginX, doc.y, {
+              width: doc.page.width - PAGE.marginX * 2,
+              lineBreak: false
+            });
+          doc.y += 14;
         }
-        const ry = doc.y;
-        const custId = c.customer_id || c.id;
-        const name = c.customerName || c.name || 'Customer';
-        const due = Number(c.amountDue ?? c.current_due ?? 0);
-        const token = c.ledger_token || c.token;
-        const portalUrl = baseUrl && token ? `${baseUrl}/ledger/${encodeURIComponent(token)}` : null;
-        const custDest = `cust-${custId}`;
 
-        doc.save();
-        doc.rect(36, ry, contentW, 17).fill(idx % 2 === 0 ? '#ffffff' : '#f8fafc');
-        doc.strokeColor('#e2e8f0').lineWidth(0.5).moveTo(36, ry + 17).lineTo(pageW - 36, ry + 17).stroke();
+        drawJumpIndexLine(doc, pageCtrl, yearGroups, 'all-');
 
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#1d4ed8')
-          .text(name.slice(0, 34), 42, ry + 5, { width: 170, underline: true, lineBreak: false });
-        doc.goTo(40, ry + 2, 172, 13, custDest);
-
-        doc.font('Helvetica').fontSize(7.5).fillColor('#0f172a')
-          .text(formatRs(c.total_debit || 0), 214, ry + 5, { width: 70, align: 'right', lineBreak: false });
-        doc.font('Helvetica').fontSize(7.5).fillColor('#047857')
-          .text(formatRs(c.total_credit || 0), 288, ry + 5, { width: 70, align: 'right', lineBreak: false });
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(due > 0 ? '#b91c1c' : '#047857')
-          .text(formatRs(due), 362, ry + 5, { width: 76, align: 'right', lineBreak: false });
-
-        doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569')
-          .text(String(c.status || (due > 0 ? 'DUE' : 'CLEAR')), 444, ry + 5, { width: 52, lineBreak: false });
-
-        if (portalUrl) {
-          doc.font('Helvetica-Bold').fontSize(7).fillColor('#1d4ed8')
-            .text('OPEN >', 500, ry + 5, { width: 52, align: 'right', underline: true, lineBreak: false });
-          doc.link(510, ry + 2, 46, 13, portalUrl);
-        }
-        doc.restore();
-        doc.y = ry + 17;
-      });
-
-      // Individual Customer Statements
-      for (const c of customers) {
-        doc.addPage();
-        pageTracker.count++;
-        const custId = c.customer_id || c.id;
-        const name = c.customerName || c.name || 'Customer';
-        const token = c.ledger_token || c.token;
-        const portalUrl = baseUrl && token ? `${baseUrl}/ledger/${encodeURIComponent(token)}` : null;
-        const custDest = `cust-${custId}`;
-
-        drawFooter(doc, { pageNum: pageTracker.count, companyName, portalUrl, topDest: 'doc-top' });
-        doc.addNamedDestination(custDest);
-        const custOutline = custsOutline.addItem(name);
-
-        // Customer Section Header
-        doc.save();
-        doc.rect(36, 36, contentW, 38).fill('#0f172a');
-        doc.font('Helvetica-Bold').fontSize(12).fillColor('#ffffff').text(name, 46, 44, { width: 320, lineBreak: false });
-        doc.font('Helvetica').fontSize(8).fillColor('#cbd5e1')
-          .text(`Due: ${formatRs(c.amountDue ?? c.current_due ?? 0)}  |  Opening: ${formatRs(c.opening_balance || 0)}  |  Bills: ${(c.bills || []).length}  |  Pmts: ${(c.payments || []).length}`, 46, 60, { width: 350, lineBreak: false });
-
-        if (portalUrl) {
-          doc.roundedRect(pageW - 142, 44, 96, 20, 3).fill('#1d4ed8');
-          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff').text('LIVE PORTAL >', pageW - 142, 50.5, { width: 96, align: 'center', lineBreak: false });
-          doc.link(pageW - 142, 44, 96, 20, portalUrl);
-        }
-        doc.restore();
-        doc.y = 84;
-
-        renderCustomerStatementSection(doc, {
-          customer: c,
-          bills: c.bills || [],
-          payments: c.payments || [],
+        renderYearAndMonthGroupedRows(doc, pageCtrl, {
+          yearGroups,
+          broughtForward,
+          openingLabel: filter.timeFilter && filter.timeFilter !== 'all' ? 'Combined Brought Forward' : 'Combined Opening Balance',
           baseUrl,
-          filter,
-          companyName,
-          parentOutline: custOutline,
-          destPrefix: `c${custId}-`,
-          topDest: 'doc-top',
-          pageTracker
+          parentOutline: masterOutline,
+          destPrefix: 'all-',
+          includeCustomerCol: true
         });
       }
 
+      if (normalizedMode === 'separate' || normalizedMode === 'both') {
+        if (normalizedMode === 'both') {
+          pageCtrl.newPage();
+          doc.font('Helvetica-Bold').fontSize(9).fillColor(PALETTE.ink)
+            .text('PART 2 — CUSTOMER DIRECTORY & INDIVIDUAL STATEMENTS', PAGE.marginX, doc.y, {
+              width: doc.page.width - PAGE.marginX * 2,
+              lineBreak: false
+            });
+          doc.y += 16;
+          pageCtrl.markUsed();
+        }
+
+        doc.outline.addItem(normalizedMode === 'both' ? 'Part 2: Customer Directory' : 'Customer Directory');
+        const custsOutline = doc.outline.addItem(
+          normalizedMode === 'both' ? 'Part 2: Individual Statements' : 'Customer-Wise Statements'
+        );
+
+        drawDirectoryTable(doc, pageCtrl, customers, baseUrl);
+        renderSeparateCustomerSections(doc, pageCtrl, {
+          customers,
+          baseUrl,
+          filter,
+          parentOutline: custsOutline
+        });
+      }
+
+      applyAllPageFooters(doc, { companyName, portalUrl: null, topDest: 'doc-top' });
       doc.end();
     } catch (err) {
       reject(err);

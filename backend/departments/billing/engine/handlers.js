@@ -2593,8 +2593,9 @@ module.exports = function (db) {
           });
 
           const safeName = String(customer.name || 'Customer').replace(/[^a-zA-Z0-9_-]+/g, '_');
+          const disposition = req.query.download === '1' ? 'attachment' : 'inline';
           res.setHeader('Content-Type', 'application/pdf');
-          res.setHeader('Content-Disposition', `attachment; filename="Ledger_${safeName}.pdf"`);
+          res.setHeader('Content-Disposition', `${disposition}; filename="Ledger_${safeName}.pdf"`);
           return res.send(pdfBuffer);
         }
 
@@ -2667,15 +2668,22 @@ module.exports = function (db) {
           };
         }).filter(c => c.bills.length > 0 || c.payments.length > 0 || Number(c.opening_balance || 0) !== 0);
 
+        const mode = ['consolidated', 'separate', 'both'].includes(String(req.query.mode || '').toLowerCase())
+          ? String(req.query.mode).toLowerCase()
+          : 'consolidated';
+
         const pdfBuffer = await generateAllCustomersLedgerPdfBuffer({
           customers: enrichedCustomers,
           appSettings,
           baseUrl,
-          filter
+          filter,
+          mode
         });
 
+        const modeFileSuffix = mode === 'both' ? 'Combined' : (mode === 'separate' ? 'Separate' : 'Consolidated');
+        const disposition = req.query.download === '1' ? 'attachment' : 'inline';
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', 'attachment; filename="Consolidated_All_Customers_Ledger.pdf"');
+        res.setHeader('Content-Disposition', `${disposition}; filename="Ledger_All_Customers_${modeFileSuffix}.pdf"`);
         return res.send(pdfBuffer);
       } catch (error) {
         console.error('Error exporting consolidated ledger PDF:', error);

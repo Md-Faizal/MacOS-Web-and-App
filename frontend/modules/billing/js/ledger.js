@@ -583,16 +583,7 @@ class LedgerView {
             <button id="ledgerViewBills" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">BILLS</button>
             <button id="ledgerViewPayments" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">PAYMENTS</button>
             <button id="ledgerViewAll" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #000000; color: #ffffff; cursor: pointer; border-radius: 2px; transition: all 0.2s;">BOTH</button>
-            <div id="ledgerAllCustomersActions" style="display: flex; gap: 6px; align-items: center; margin-left: 8px; padding-left: 8px; border-left: 1px solid #cbd5e1; flex-wrap: wrap;">
-              <button id="ledgerAllViewBtn" title="View Consolidated All-Customers Ledger" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #0f172a; background: #ffffff; color: #0f172a; cursor: pointer; border-radius: 2px; white-space: nowrap;">📋 ALL LEDGER VIEW</button>
-              <button id="ledgerAllExportPdfBtn" title="Export Interactive All-Customers Ledger PDF" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #1d4ed8; background: #1d4ed8; color: #ffffff; cursor: pointer; border-radius: 2px; white-space: nowrap;">📄 EXPORT ALL PDF</button>
-              <button id="ledgerAllPrintBtn" title="Print Consolidated All-Customers Ledger" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #0f172a; background: #ffffff; color: #0f172a; cursor: pointer; border-radius: 2px; white-space: nowrap;">🖨️ PRINT ALL</button>
-            </div>
-            <div id="ledgerSelectedCustomerActions" style="display: none; gap: 6px; align-items: center; margin-left: 8px; padding-left: 8px; border-left: 1px solid #cbd5e1; flex-wrap: wrap;">
-              <button id="ledgerCustViewBtn" title="View Selected Customer Statement" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #0f172a; background: #ffffff; color: #0f172a; cursor: pointer; border-radius: 2px; white-space: nowrap;">📋 STATEMENT VIEW</button>
-              <button id="ledgerCustExportPdfBtn" title="Export Selected Customer Interactive PDF" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #1d4ed8; background: #1d4ed8; color: #ffffff; cursor: pointer; border-radius: 2px; white-space: nowrap;">📄 EXPORT PDF</button>
-              <button id="ledgerCustPrintBtn" title="Print Selected Customer Statement" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #0f172a; background: #ffffff; color: #0f172a; cursor: pointer; border-radius: 2px; white-space: nowrap;">🖨️ PRINT</button>
-            </div>
+            <button id="ledgerPdfViewerBtn" title="View, Print, or Download Ledger PDF" style="padding: 6px 12px; font-size: 11px; font-weight: 700; border: 2px solid #0f172a; background: #0f172a; color: #ffffff; cursor: pointer; border-radius: 2px; margin-left: 8px; white-space: nowrap; transition: all 0.2s;">📄 ALL LEDGER</button>
             <div style="flex: 1;"></div>
             <button id="ledgerListViewBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #000000; color: #ffffff; cursor: pointer; border-radius: 2px; transition: all 0.2s;">☰ LIST</button>
             <button id="ledgerTimeViewBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 700; border: 2px solid #000000; background: #ffffff; color: #000000; cursor: pointer; border-radius: 2px; transition: all 0.2s;">▬ TIME</button>
@@ -639,7 +630,7 @@ class LedgerView {
 
     // Inject ledger styles
     this.injectLedgerStyles();
-    this.bindLedgerConsolidatedActions();
+    this.bindLedgerViewerButton();
 
     // Setup LIST button toggle
     this.setupListButtonToggle();
@@ -3140,10 +3131,35 @@ class LedgerView {
 
   async viewDocument(type, documentId) {
     try {
-      // Determine API endpoint and titles based on type
       let endpoint = '';
       let title = '';
-      
+      let isGetRequest = false;
+      let isAllLedger = false;
+      let ledgerMode = 'consolidated';
+      let downloadFileName = `${type}-${documentId}.pdf`;
+
+      const API_BASE = window.BILLING_API_BASE || '';
+      const buildLedgerEndpoint = (mode) => {
+        const params = new URLSearchParams();
+        params.set('timeFilter', this.getActiveLedgerTimeFilter());
+        if (isAllLedger) {
+          params.set('mode', mode);
+          const suffix = mode === 'both' ? 'Combined' : (mode === 'separate' ? 'Separate' : 'Consolidated');
+          downloadFileName = `Ledger_All_Customers_${suffix}.pdf`;
+        } else {
+          const ledgerData = window.currentLedgerData || [];
+          const custObj = ledgerData.find(c => c.customerName === documentId || String(c.customer_id || c.customerId) === String(documentId));
+          if (custObj && (custObj.customer_id || custObj.customerId)) {
+            params.set('customerId', String(custObj.customer_id || custObj.customerId));
+          } else {
+            params.set('customerName', String(documentId));
+          }
+          const safeCust = String(documentId || 'Customer').replace(/\s+/g, '_');
+          downloadFileName = `Ledger_${safeCust}.pdf`;
+        }
+        return `/api/billing/ledger/export-pdf?${params.toString()}`;
+      };
+
       if (type === 'invoice') {
         endpoint = '/api/billing/preview-invoice-pdf';
         title = `Invoice ${documentId}`;
@@ -3156,77 +3172,93 @@ class LedgerView {
       } else if (type === 'opening-balance') {
         endpoint = '/api/billing/preview-opening-balance';
         title = `Opening Balance - ${documentId}`;
+      } else if (type === 'ledger') {
+        isGetRequest = true;
+        isAllLedger = !documentId || documentId === 'all';
+        endpoint = buildLedgerEndpoint(ledgerMode);
+        title = isAllLedger ? 'All Customers Ledger' : `Customer Ledger — ${documentId}`;
       } else {
         throw new Error('Invalid document type');
       }
 
-      // Show loading indicator
       const loadingId = 'document-loading-' + Date.now();
       const loadingDiv = document.createElement('div');
       loadingDiv.id = loadingId;
-      loadingDiv.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:white;padding:20px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,0.3);z-index:9999;font-family:"Courier New",monospace;';
+      loadingDiv.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:white;padding:20px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,0.3);z-index:2147483647;font-family:"Courier New",monospace;';
       loadingDiv.innerHTML = '<p>🔄 Loading document...</p>';
       document.body.appendChild(loadingDiv);
 
-      // Fetch preview
-      const API_BASE = window.BILLING_API_BASE || '';
-      const requestBody = {};
-      if (type === 'estimate') {
-        Object.assign(requestBody, documentId);
-      } else if (type === 'invoice') {
-        // If documentId is a number/string numeric, treat as invoiceId
-        const docIdNum = parseInt(documentId);
-        if (!isNaN(docIdNum) && docIdNum > 0) {
-          requestBody.invoiceId = docIdNum;
+      const fetchPdfBlob = async (targetEndpoint) => {
+        const requestBody = {};
+        if (!isGetRequest) {
+          if (type === 'estimate') {
+            Object.assign(requestBody, documentId);
+          } else if (type === 'invoice') {
+            const docIdNum = parseInt(documentId);
+            if (!isNaN(docIdNum) && docIdNum > 0) requestBody.invoiceId = docIdNum;
+            requestBody.invoiceNo = documentId;
+          } else if (type === 'payment' || type === 'credit-note') {
+            requestBody.paymentId = documentId;
+          } else if (type === 'opening-balance') {
+            requestBody.customerName = documentId;
+          }
         }
-        requestBody.invoiceNo = documentId;
-      }
-      else if (type === 'payment' || type === 'credit-note') requestBody.paymentId = documentId;
-      else if (type === 'opening-balance') requestBody.customerName = documentId;
 
-      const response = await fetch(`${API_BASE}${endpoint}?format=pdf`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody)
-      });
+        const response = await fetch(
+          isGetRequest ? `${API_BASE}${targetEndpoint}` : `${API_BASE}${targetEndpoint}?format=pdf`,
+          isGetRequest
+            ? { method: 'GET', credentials: 'same-origin' }
+            : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(requestBody) }
+        );
 
-      if (!response.ok) {
-        const contentType = response.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
-          const error = await response.json();
-          throw new Error(error.details || error.error || 'Failed to load document');
-        } else {
+        if (!response.ok) {
+          const contentType = response.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            const error = await response.json();
+            throw new Error(error.details || error.error || 'Failed to load document');
+          }
           const txt = await response.text();
           throw new Error(txt || 'Failed to load document');
         }
-      }
 
-      const blob = await response.blob();
-      if (blob.type !== 'application/pdf') {
-        throw new Error(`Expected a PDF preview, received ${blob.type || 'an unknown content type'}`);
-      }
-      const pdfUrl = URL.createObjectURL(blob);
+        const blob = await response.blob();
+        if (blob.type !== 'application/pdf') {
+          throw new Error(`Expected a PDF preview, received ${blob.type || 'an unknown content type'}`);
+        }
+        return URL.createObjectURL(blob);
+      };
+
+      let pdfUrl = await fetchPdfBlob(endpoint);
 
       const loadingEl = document.getElementById(loadingId);
       if (loadingEl) loadingEl.remove();
 
-      // Create unified modal
       const modalId = 'unified-doc-modal-' + Date.now();
       const modal = document.createElement('div');
       modal.id = modalId;
       modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:2147483646;pointer-events:auto;';
 
+      const sliderHtml = isAllLedger ? `
+        <div id="ledger-pdf-mode-slider" style="display:inline-flex;align-items:center;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;padding:2px;gap:2px;">
+          <button type="button" data-mode="consolidated" style="padding:5px 10px;font-size:11px;border:none;border-radius:4px;cursor:pointer;background:#0f172a;color:#ffffff;font-weight:700;transition:all 0.15s;">Consolidated</button>
+          <button type="button" data-mode="separate" style="padding:5px 10px;font-size:11px;border:none;border-radius:4px;cursor:pointer;background:transparent;color:#475569;font-weight:600;transition:all 0.15s;">Separate</button>
+          <button type="button" data-mode="both" style="padding:5px 10px;font-size:11px;border:none;border-radius:4px;cursor:pointer;background:transparent;color:#475569;font-weight:600;transition:all 0.15s;">Both</button>
+        </div>
+      ` : '';
+
       modal.innerHTML = `
         <div style="position:fixed;top:5%;left:5%;width:90%;height:90%;background:white;border-radius:8px;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,0.6);z-index:2147483647;font-family:'Courier New',monospace;">
-          <div style="padding:16px;border-bottom:1px solid rgba(0,0,0,0.1);display:flex;justify-content:space-between;align-items:center;">
+          <div style="padding:12px 16px;border-bottom:1px solid rgba(0,0,0,0.1);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <h3 style="margin:0;font-size:14px;font-weight:700;letter-spacing:0.5px;"></h3>
+            ${sliderHtml}
             <div style="display:flex;gap:8px;align-items:center;color:#666;">
               <span style="font-size:10px;color:#999;">Use the PDF controls to navigate pages, zoom, print, or download</span>
               <button id="close-document-modal" style="background:none;border:none;font-size:24px;cursor:pointer;color:#666;margin-left:12px;">&times;</button>
             </div>
           </div>
-          <div style="flex:1;overflow:hidden;background:#f5f5f5;">
+          <div style="position:relative;flex:1;overflow:hidden;background:#f5f5f5;">
             <iframe id="unified-document-pdf" title="PDF document preview" style="width:100%;height:100%;border:0;background:#f5f5f5;"></iframe>
+            <div id="ledger-pdf-switching-overlay" style="display:none;position:absolute;inset:0;background:rgba(255,255,255,0.75);align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#0f172a;">🔄 Rendering PDF layout...</div>
           </div>
           <div style="padding:12px;border-top:1px solid rgba(0,0,0,0.1);background:#fafbfc;display:flex;gap:8px;justify-content:flex-end;">
             <button id="download-document-btn" style="padding:8px 16px;background:#4CAF50;color:white;border:none;border-radius:4px;cursor:pointer;font-weight:600;font-size:11px;">📥 Download</button>
@@ -3234,10 +3266,42 @@ class LedgerView {
           </div>
         </div>
       `;
-      
+
       document.body.appendChild(modal);
       modal.querySelector('h3').textContent = title;
-      modal.querySelector('#unified-document-pdf').src = pdfUrl;
+      const iframeEl = modal.querySelector('#unified-document-pdf');
+      iframeEl.src = pdfUrl;
+
+      if (isAllLedger) {
+        const sliderEl = modal.querySelector('#ledger-pdf-mode-slider');
+        const overlayEl = modal.querySelector('#ledger-pdf-switching-overlay');
+        sliderEl.querySelectorAll('button[data-mode]').forEach(btn => {
+          btn.onclick = async () => {
+            const nextMode = btn.dataset.mode;
+            if (nextMode === ledgerMode) return;
+            ledgerMode = nextMode;
+
+            sliderEl.querySelectorAll('button[data-mode]').forEach(b => {
+              const isAct = b.dataset.mode === ledgerMode;
+              b.style.background = isAct ? '#0f172a' : 'transparent';
+              b.style.color = isAct ? '#ffffff' : '#475569';
+              b.style.fontWeight = isAct ? '700' : '600';
+            });
+
+            overlayEl.style.display = 'flex';
+            try {
+              const nextUrl = await fetchPdfBlob(buildLedgerEndpoint(ledgerMode));
+              URL.revokeObjectURL(pdfUrl);
+              pdfUrl = nextUrl;
+              iframeEl.src = pdfUrl;
+            } catch (err) {
+              this.showNotification(`✗ Error switching mode: ${err.message}`, 'error');
+            } finally {
+              overlayEl.style.display = 'none';
+            }
+          };
+        });
+      }
 
       const closeHandler = () => {
         modal.remove();
@@ -3254,7 +3318,7 @@ class LedgerView {
         } else {
           const a = document.createElement('a');
           a.href = pdfUrl;
-          a.download = `${type}-${documentId}.pdf`;
+          a.download = downloadFileName;
           a.click();
         }
       };
@@ -3466,384 +3530,35 @@ class LedgerView {
   }
 
   updateLedgerActionButtonsVisibility(selectedCustomer) {
-    const allBox = document.getElementById('ledgerAllCustomersActions');
-    const custBox = document.getElementById('ledgerSelectedCustomerActions');
-    if (allBox) allBox.style.display = selectedCustomer ? 'none' : 'flex';
-    if (custBox) custBox.style.display = selectedCustomer ? 'flex' : 'none';
+    const btn = document.getElementById('ledgerPdfViewerBtn');
+    if (!btn) return;
+    if (selectedCustomer) {
+      btn.textContent = '📄 STATEMENT PDF';
+      btn.title = `View, Print, or Download Statement PDF for ${selectedCustomer}`;
+      btn.style.background = '#1d4ed8';
+      btn.style.borderColor = '#1d4ed8';
+    } else {
+      btn.textContent = '📄 ALL LEDGER';
+      btn.title = 'View, Print, or Download Consolidated / Separate All-Customers Ledger PDF';
+      btn.style.background = '#0f172a';
+      btn.style.borderColor = '#0f172a';
+    }
   }
 
-  bindLedgerConsolidatedActions() {
-    const bind = (id, fn) => {
-      const el = document.getElementById(id);
-      if (el && !el.dataset.bound) {
-        el.dataset.bound = 'true';
-        el.addEventListener('click', fn);
-      }
-    };
-    bind('ledgerAllViewBtn', () => this.openConsolidatedLedgerModal('all'));
-    bind('ledgerAllExportPdfBtn', () => this.exportConsolidatedLedgerPdf('all', 'ledgerAllExportPdfBtn'));
-    bind('ledgerAllPrintBtn', () => this.printConsolidatedLedger('all'));
-
-    bind('ledgerCustViewBtn', () => this.openConsolidatedLedgerModal('customer'));
-    bind('ledgerCustExportPdfBtn', () => this.exportConsolidatedLedgerPdf('customer', 'ledgerCustExportPdfBtn'));
-    bind('ledgerCustPrintBtn', () => this.printConsolidatedLedger('customer'));
+  bindLedgerViewerButton() {
+    const btn = document.getElementById('ledgerPdfViewerBtn');
+    if (btn && !btn.dataset.bound) {
+      btn.dataset.bound = 'true';
+      btn.addEventListener('click', () => {
+        this.viewDocument('ledger', window.currentSelectedCustomer || 'all');
+      });
+    }
   }
 
   getActiveLedgerTimeFilter() {
     const val = document.getElementById('ledgerDateFilter')?.value || 'all';
     if (val === 'this-month') return 'month';
     return val;
-  }
-
-  async exportConsolidatedLedgerPdf(mode, btnId) {
-    const btn = btnId ? document.getElementById(btnId) : null;
-    const oldHtml = btn ? btn.innerHTML : '';
-    try {
-      const ledgerData = window.currentLedgerData || [];
-      const params = new URLSearchParams();
-      params.set('timeFilter', this.getActiveLedgerTimeFilter());
-
-      let fileName = 'Consolidated_All_Customers_Ledger.pdf';
-      if (mode === 'customer') {
-        const selectedName = window.currentSelectedCustomer;
-        if (!selectedName) {
-          this.showNotification('Please select a customer first', 'warning');
-          return;
-        }
-        const custObj = ledgerData.find(c => c.customerName === selectedName);
-        if (custObj && (custObj.customer_id || custObj.customerId)) {
-          params.set('customerId', String(custObj.customer_id || custObj.customerId));
-        } else {
-          params.set('customerName', selectedName);
-        }
-        fileName = `Ledger_${selectedName.replace(/\s+/g, '_')}.pdf`;
-      }
-
-      if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '⏳ EXPORTING...';
-      }
-
-      const response = await fetch(`/api/billing/ledger/export-pdf?${params.toString()}`, {
-        credentials: 'same-origin'
-      });
-      if (!response.ok) {
-        let errMsg = `HTTP ${response.status}`;
-        try { const j = await response.json(); if (j?.error) errMsg = j.error; } catch (_) {}
-        throw new Error(errMsg);
-      }
-
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      this.showNotification(`Exported ${fileName}`, 'success');
-    } catch (error) {
-      this.showNotification(`PDF Export failed: ${error.message}`, 'error');
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = oldHtml;
-      }
-    }
-  }
-
-  buildStatementRowsWithBreakpoints(customer) {
-    const MONTHS_FULL = [
-      'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
-      'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'
-    ];
-    const combined = [];
-    (customer.bills || []).forEach(b => {
-      combined.push({
-        id: b.id,
-        date: new Date(b.invoice_date || b.created_at),
-        type: 'BILL',
-        ref: b.invoice_no || `INV-${b.id}`,
-        debit: Number(b.amount ?? b.grand_total ?? b.total_amount ?? 0),
-        credit: 0
-      });
-    });
-    (customer.payments || []).forEach(p => {
-      const isCredit = p.type === 'CREDIT_NOTE';
-      const amt = Number(isCredit ? (p.credit_amount ?? p.amount ?? 0) : (p.amount ?? 0));
-      combined.push({
-        id: p.id,
-        date: new Date(p.payment_date || p.created_at),
-        type: isCredit ? 'CREDIT NOTE' : 'PAYMENT',
-        ref: p.reference_number || 'PMT',
-        debit: 0,
-        credit: amt
-      });
-    });
-    combined.sort((a, b) => a.date - b.date);
-
-    let running = Number(customer.opening_balance || 0);
-    const enriched = combined.map(item => {
-      if (item.type === 'BILL') running += item.debit;
-      else running -= item.credit;
-      return {
-        ...item,
-        runningBalance: running,
-        year: item.date.getFullYear(),
-        month: item.date.getMonth()
-      };
-    });
-
-    const yearsMap = new Map();
-    for (const r of enriched) {
-      const y = r.year;
-      const mKey = `${y}-${String(r.month + 1).padStart(2, '0')}`;
-      if (!yearsMap.has(y)) {
-        yearsMap.set(y, { year: y, billsCount: 0, billsTotal: 0, paymentsCount: 0, paymentsTotal: 0, closingBalance: r.runningBalance, months: new Map() });
-      }
-      const yg = yearsMap.get(y);
-      if (!yg.months.has(mKey)) {
-        yg.months.set(mKey, { key: mKey, label: `${MONTHS_FULL[r.month]} ${y}`, billsCount: 0, billsTotal: 0, paymentsCount: 0, paymentsTotal: 0, closingBalance: r.runningBalance, rows: [] });
-      }
-      const mg = yg.months.get(mKey);
-      mg.rows.push(r);
-      if (r.type === 'BILL') {
-        yg.billsCount++; yg.billsTotal += r.debit;
-        mg.billsCount++; mg.billsTotal += r.debit;
-      } else {
-        yg.paymentsCount++; yg.paymentsTotal += r.credit;
-        mg.paymentsCount++; mg.paymentsTotal += r.credit;
-      }
-      yg.closingBalance = r.runningBalance;
-      mg.closingBalance = r.runningBalance;
-    }
-    return { yearsMap, openingBalance: Number(customer.opening_balance || 0), finalBalance: running };
-  }
-
-  renderStatementTableHtml(customer, { interactive = false } = {}) {
-    const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const fmtDate = (d) => (!d || Number.isNaN(d.getTime())) ? 'N/A' : d.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }).toUpperCase();
-    const { yearsMap, openingBalance } = this.buildStatementRowsWithBreakpoints(customer);
-
-    let rowsHtml = `
-      <tr style="border-bottom: 1px solid #cbd5e1; background: #f8fafc;">
-        <td style="padding: 7px 8px;">-</td>
-        <td style="padding: 7px 8px; font-weight: 700;">OPENING BALANCE</td>
-        <td style="padding: 7px 8px;">-</td>
-        <td style="padding: 7px 8px; text-align: right;">-</td>
-        <td style="padding: 7px 8px; text-align: right;">-</td>
-        <td style="padding: 7px 8px; text-align: right; font-weight: 800;">${fmt(openingBalance)}</td>
-      </tr>
-    `;
-
-    if (yearsMap.size === 0) {
-      rowsHtml += `<tr><td colspan="6" style="padding: 18px; text-align: center; color: #64748b;">No transactions recorded</td></tr>`;
-    }
-
-    yearsMap.forEach(yg => {
-      const yNet = yg.billsTotal - yg.paymentsTotal;
-      rowsHtml += `
-        <tr style="background: #0f172a; color: #ffffff;">
-          <td colspan="6" style="padding: 8px 10px; font-weight: 800; font-size: 11px;">
-            <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
-              <span>◆ YEAR ${yg.year}</span>
-              <span style="font-size: 10px; color: #cbd5e1;">Bills: ${fmt(yg.billsTotal)} (${yg.billsCount}) | Pmts: ${fmt(yg.paymentsTotal)} (${yg.paymentsCount}) | Net: ${fmt(yNet)} | Year-End: ${fmt(yg.closingBalance)}</span>
-            </div>
-          </td>
-        </tr>
-      `;
-
-      yg.months.forEach(mg => {
-        rowsHtml += `
-          <tr style="background: #e2e8f0; color: #0f172a;">
-            <td colspan="6" style="padding: 6px 10px; font-weight: 800; font-size: 10px; border-left: 4px solid #0f172a;">
-              <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
-                <span>▸ ${mg.label}</span>
-                <span>${mg.billsCount} Bills (${fmt(mg.billsTotal)}) • ${mg.paymentsCount} Pmts (${fmt(mg.paymentsTotal)}) • Month-End: ${fmt(mg.closingBalance)}</span>
-              </div>
-            </td>
-          </tr>
-        `;
-
-        mg.rows.forEach((item, idx) => {
-          const refCell = interactive && item.id
-            ? `<button type="button" onclick="window.currentBillingApp && window.currentBillingApp.printDocument('${item.type === 'BILL' ? 'invoice' : 'payment'}', '${item.id}')" style="background: none; border: none; padding: 0; color: #1d4ed8; font-weight: 700; text-decoration: underline; cursor: pointer; font-family: inherit; font-size: inherit;">${item.ref}</button>`
-            : item.ref;
-
-          rowsHtml += `
-            <tr style="border-bottom: 1px solid #e2e8f0; background: ${idx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
-              <td style="padding: 6px 8px;">${fmtDate(item.date)}</td>
-              <td style="padding: 6px 8px; font-weight: 700; color: ${item.type === 'BILL' ? '#0f172a' : '#047857'};">${item.type}</td>
-              <td style="padding: 6px 8px;">${refCell}</td>
-              <td style="padding: 6px 8px; text-align: right;">${item.debit > 0 ? fmt(item.debit) : '-'}</td>
-              <td style="padding: 6px 8px; text-align: right; color: #047857;">${item.credit > 0 ? fmt(item.credit) : '-'}</td>
-              <td style="padding: 6px 8px; text-align: right; font-weight: 700;">${fmt(item.runningBalance)}</td>
-            </tr>
-          `;
-        });
-      });
-    });
-
-    return `
-      <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;">
-        <thead>
-          <tr style="background: #1e293b; color: #ffffff; text-align: left;">
-            <th style="padding: 8px;">DATE</th>
-            <th style="padding: 8px;">TYPE</th>
-            <th style="padding: 8px;">REFERENCE</th>
-            <th style="padding: 8px; text-align: right;">DEBIT (SALE)</th>
-            <th style="padding: 8px; text-align: right;">CREDIT (PMT)</th>
-            <th style="padding: 8px; text-align: right;">RUNNING BAL</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>
-    `;
-  }
-
-  openConsolidatedLedgerModal(mode) {
-    const ledgerData = window.currentLedgerData || [];
-    const oldModal = document.getElementById('consolidatedLedgerModal');
-    if (oldModal) oldModal.remove();
-
-    const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-    let title = 'CONSOLIDATED ALL-CUSTOMERS LEDGER';
-    let bodyHtml = '';
-
-    if (mode === 'customer') {
-      const selectedName = window.currentSelectedCustomer;
-      const customer = ledgerData.find(c => c.customerName === selectedName);
-      if (!customer) {
-        this.showNotification('Please select a customer first', 'warning');
-        return;
-      }
-      title = `LEDGER STATEMENT — ${customer.customerName.toUpperCase()}`;
-      bodyHtml = `
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px;">
-          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">OPENING BALANCE</div><div style="font-size: 16px; font-weight: 900;">${fmt(customer.opening_balance || 0)}</div></div>
-          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL BILLED</div><div style="font-size: 16px; font-weight: 900;">${fmt(customer.total_debit || 0)}</div></div>
-          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL PAYMENTS</div><div style="font-size: 16px; font-weight: 900; color: #047857;">${fmt(customer.total_credit || 0)}</div></div>
-          <div style="padding: 10px; border: 2px solid #0f172a; background: ${(customer.amountDue || 0) > 0 ? '#fef2f2' : '#ecfdf5'};"><div style="font-size: 10px; color: #64748b; font-weight: 700;">OUTSTANDING DUE</div><div style="font-size: 16px; font-weight: 900; color: ${(customer.amountDue || 0) > 0 ? '#b91c1c' : '#047857'};">${fmt(customer.amountDue || 0)}</div></div>
-        </div>
-        <div style="border: 2px solid #0f172a; overflow: auto;">${this.renderStatementTableHtml(customer, { interactive: true })}</div>
-      `;
-    } else {
-      const activeCusts = ledgerData.filter(c => !this.isExcluded(c) && ((c.bills?.length || 0) > 0 || (c.payments?.length || 0) > 0 || Number(c.opening_balance || 0) !== 0));
-      const totalDue = activeCusts.reduce((s, c) => s + Number(c.amountDue || 0), 0);
-      const totalBilled = activeCusts.reduce((s, c) => s + Number(c.total_debit || 0), 0);
-      const totalPaid = activeCusts.reduce((s, c) => s + Number(c.total_credit || 0), 0);
-
-      const sectionsHtml = activeCusts.map(c => `
-        <details style="border: 2px solid #0f172a; margin-bottom: 10px; background: #ffffff;">
-          <summary style="padding: 10px 14px; cursor: pointer; background: #f8fafc; font-weight: 800; font-size: 12px; display: flex; justify-content: space-between; align-items: center;">
-            <span>▸ ${c.customerName} <span style="font-size: 10px; font-weight: 600; color: #64748b;">(${(c.bills || []).length} Bills, ${(c.payments || []).length} Pmts)</span></span>
-            <span style="color: ${(c.amountDue || 0) > 0 ? '#b91c1c' : '#047857'};">Due: ${fmt(c.amountDue || 0)}</span>
-          </summary>
-          <div style="padding: 10px; border-top: 1px solid #cbd5e1; overflow-x: auto;">
-            ${this.renderStatementTableHtml(c, { interactive: true })}
-          </div>
-        </details>
-      `).join('');
-
-      bodyHtml = `
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px;">
-          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">CUSTOMERS</div><div style="font-size: 16px; font-weight: 900;">${activeCusts.length}</div></div>
-          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL BILLED</div><div style="font-size: 16px; font-weight: 900;">${fmt(totalBilled)}</div></div>
-          <div style="padding: 10px; border: 2px solid #0f172a; background: #f8fafc;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL COLLECTED</div><div style="font-size: 16px; font-weight: 900; color: #047857;">${fmt(totalPaid)}</div></div>
-          <div style="padding: 10px; border: 2px solid #0f172a; background: #fef2f2;"><div style="font-size: 10px; color: #64748b; font-weight: 700;">TOTAL OUTSTANDING</div><div style="font-size: 16px; font-weight: 900; color: #b91c1c;">${fmt(totalDue)}</div></div>
-        </div>
-        <div>${sectionsHtml}</div>
-      `;
-    }
-
-    const modal = document.createElement('div');
-    modal.id = 'consolidatedLedgerModal';
-    modal.style.cssText = 'position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 2147483645; display: flex; align-items: center; justify-content: center; padding: 20px;';
-    modal.innerHTML = `
-      <div style="background: #ffffff; width: min(1100px, 96vw); max-height: 90vh; border: 3px solid #000000; display: flex; flex-direction: column; box-shadow: 8px 8px 0 #000000; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;">
-        <div style="padding: 14px 18px; background: #0f172a; color: #ffffff; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <div style="font-weight: 900; font-size: 13px; letter-spacing: 0.5px;">${title}</div>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <button id="modalExportPdfBtn" style="padding: 6px 12px; font-size: 11px; font-weight: 700; background: #1d4ed8; color: #ffffff; border: 1px solid #93c5fd; cursor: pointer;">📄 EXPORT INTERACTIVE PDF</button>
-            <button id="modalPrintLedgerBtn" style="padding: 6px 12px; font-size: 11px; font-weight: 700; background: #ffffff; color: #0f172a; border: 1px solid #ffffff; cursor: pointer;">🖨️ PRINT</button>
-            <button id="modalCloseLedgerBtn" style="padding: 6px 10px; font-size: 11px; font-weight: 900; background: #ef4444; color: #ffffff; border: none; cursor: pointer;">✕ CLOSE</button>
-          </div>
-        </div>
-        <div style="padding: 18px; overflow-y: auto; flex: 1;">${bodyHtml}</div>
-      </div>
-    `;
-    document.body.appendChild(modal);
-
-    modal.querySelector('#modalCloseLedgerBtn').onclick = () => modal.remove();
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
-    modal.querySelector('#modalExportPdfBtn').onclick = () => this.exportConsolidatedLedgerPdf(mode, 'modalExportPdfBtn');
-    modal.querySelector('#modalPrintLedgerBtn').onclick = () => this.printConsolidatedLedger(mode);
-  }
-
-  printConsolidatedLedger(mode) {
-    const ledgerData = window.currentLedgerData || [];
-    const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const todayStr = new Date().toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }).toUpperCase();
-
-    let title = 'CONSOLIDATED ALL-CUSTOMERS LEDGER';
-    let contentHtml = '';
-
-    if (mode === 'customer') {
-      const selectedName = window.currentSelectedCustomer;
-      const customer = ledgerData.find(c => c.customerName === selectedName);
-      if (!customer) {
-        this.showNotification('Please select a customer first', 'warning');
-        return;
-      }
-      title = `CUSTOMER STATEMENT — ${customer.customerName}`;
-      contentHtml = `
-        <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 14px; border-bottom: 1px solid #000; padding-bottom: 8px;">
-          <span>CUSTOMER: ${customer.customerName}</span>
-          <span>OUTSTANDING DUE: ${fmt(customer.amountDue || 0)}</span>
-          <span>DATE: ${todayStr}</span>
-        </div>
-        ${this.renderStatementTableHtml(customer, { interactive: false })}
-      `;
-    } else {
-      const activeCusts = ledgerData.filter(c => !this.isExcluded(c) && ((c.bills?.length || 0) > 0 || (c.payments?.length || 0) > 0 || Number(c.opening_balance || 0) !== 0));
-      const totalDue = activeCusts.reduce((s, c) => s + Number(c.amountDue || 0), 0);
-      contentHtml = `
-        <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 14px; border-bottom: 1px solid #000; padding-bottom: 8px;">
-          <span>CUSTOMERS: ${activeCusts.length}</span>
-          <span>TOTAL OUTSTANDING: ${fmt(totalDue)}</span>
-          <span>DATE: ${todayStr}</span>
-        </div>
-      ` + activeCusts.map(c => `
-        <div style="margin-bottom: 22px; page-break-inside: avoid;">
-          <div style="background: #000; color: #fff; padding: 6px 10px; font-weight: 800; font-size: 12px; display: flex; justify-content: space-between;">
-            <span>${c.customerName}</span>
-            <span>Due: ${fmt(c.amountDue || 0)}</span>
-          </div>
-          ${this.renderStatementTableHtml(c, { interactive: false })}
-        </div>
-      `).join('');
-    }
-
-    const w = window.open('', '_blank');
-    if (!w) {
-      this.showNotification('Print popup blocked — please allow popups', 'warning');
-      return;
-    }
-    w.document.write(`<!DOCTYPE html><html><head><title>${title}</title><style>
-      body { font-family: sans-serif; padding: 18px; color: #000; }
-      @media print { * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } }
-    </style></head><body>
-      <div style="text-align: center; border-bottom: 3px double #000; padding-bottom: 10px; margin-bottom: 16px;">
-        <h1 style="margin: 0; font-size: 22px; font-weight: 900;">UTKAL CHEMICAL AUSHADHALAYA</h1>
-        <p style="margin: 4px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 1px;">${title}</p>
-      </div>
-      ${contentHtml}
-    </body></html>`);
-    w.document.close();
-    w.focus();
-    setTimeout(() => { w.print(); }, 250);
   }
 
   injectLedgerStyles() {
