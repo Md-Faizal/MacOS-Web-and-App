@@ -1098,113 +1098,7 @@ fn draw_masthead(
     ctx.mark_used();
 }
 
-fn draw_customer_identity_card(ctx: &mut RenderContext, c: &ComputedCustomerData, base_url: &str) {
-    let portal_url = if !base_url.is_empty() && !c.input.ledger_token.is_empty() {
-        Some(format!("{}/ledger/{}", base_url.trim_end_matches('/'), c.input.ledger_token))
-    } else {
-        None
-    };
-    let pay_url = portal_url.as_ref().map(|u| format!("{}#pay", u));
-
-    let left_text_w = if portal_url.is_some() { 300.0 } else { CONTENT_W - 12.0 };
-    let name_clean = sanitize_ascii(&c.input.name);
-    let name_lines = ctx.canvas.wrap_text(PdfFont::TimesBold, 14.5, &name_clean, left_text_w);
-    let name_block_h = (name_lines.len().max(1) as f64) * 16.5;
-
-    let mut sub_parts = Vec::new();
-    if !c.input.phone.trim().is_empty() {
-        sub_parts.push(format!("Tel: {}", sanitize_ascii(&c.input.phone)));
-    }
-    if !c.input.gstin.trim().is_empty() {
-        sub_parts.push(format!("GSTIN: {}", sanitize_ascii(&c.input.gstin)));
-    }
-    if !c.input.id.trim().is_empty() {
-        sub_parts.push(format!("Account #{}", sanitize_ascii(&c.input.id)));
-    }
-    let meta_line = if sub_parts.is_empty() {
-        "Registered Ledger Account".to_string()
-    } else {
-        sub_parts.join("   |   ")
-    };
-    let addr_lines = if !c.input.address.trim().is_empty() {
-        ctx.canvas.wrap_text(PdfFont::TimesRoman, 8.2, &sanitize_ascii(&c.input.address), left_text_w)
-    } else {
-        Vec::new()
-    };
-
-    let text_total_h = 14.0 + name_block_h + 13.0 + (addr_lines.len() as f64 * 10.5) + 6.0;
-    let block_h = text_total_h.max(58.0);
-    ctx.ensure_space(block_h + 10.0, None);
-    let block_y = ctx.cur_y - block_h;
-
-    // Pure Editorial Split (Slim 2pt Sapphire accent rule on far left, zero heavy fill!)
-    ctx.canvas.set_stroke_color(PdfColor::hex(COL_PRIMARY));
-    ctx.canvas.set_line_width(2.0);
-    ctx.canvas.line(MARGIN_X, block_y + 4.0, MARGIN_X, block_y + block_h - 2.0);
-
-    let mut ty = block_y + block_h - 8.0;
-    ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-    ctx.canvas.draw_spaced_string(PdfFont::HelveticaBold, 6.2, MARGIN_X + 10.0, ty, "PREPARED FOR", 1.0);
-    ty -= 14.5;
-
-    ctx.canvas.set_fill_color(PdfColor::hex(COL_INK));
-    for line in &name_lines {
-        ctx.canvas.draw_string(PdfFont::TimesBold, 14.5, MARGIN_X + 10.0, ty, line);
-        ty -= 16.5;
-    }
-    ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-    ctx.canvas.draw_string(PdfFont::Helvetica, 7.6, MARGIN_X + 10.0, ty + 2.0, &truncate_ascii(&meta_line, 74));
-    ty -= 11.0;
-    ctx.canvas.set_fill_color(PdfColor::hex(COL_SUBTLE));
-    for aline in &addr_lines {
-        ctx.canvas.draw_string(PdfFont::TimesItalic, 8.0, MARGIN_X + 10.0, ty, aline);
-        ty -= 10.5;
-    }
-
-    // Right QR + Hairline-Outlined Editorial Action Pills
-    if let Some(p_url) = &portal_url {
-        let qr_side = 46.0;
-        let qr_x = MARGIN_X + CONTENT_W - qr_side - 2.0;
-        let qr_y = block_y + (block_h - qr_side) / 2.0;
-        ctx.canvas.set_fill_color(PdfColor::WHITE);
-        ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE));
-        ctx.canvas.set_line_width(0.5);
-        ctx.canvas.rect(qr_x - 2.5, qr_y - 2.5, qr_side + 5.0, qr_side + 5.0, true, true);
-        draw_qr(&mut ctx.canvas, p_url, qr_x, qr_y, qr_side);
-        ctx.canvas.add_link_annotation(qr_x, qr_y, qr_side, qr_side, p_url);
-
-        let mut btn_x = qr_x - 10.0;
-        let btn_h = 20.0;
-        let btn_y = block_y + (block_h - btn_h) / 2.0;
-
-        if c.closing_balance > 0.01 {
-            if let Some(pay_u) = &pay_url {
-                let pw = 72.0;
-                btn_x -= pw;
-                ctx.canvas.set_fill_color(PdfColor::WHITE);
-                ctx.canvas.set_stroke_color(PdfColor::hex(COL_EMERALD));
-                ctx.canvas.set_line_width(0.8);
-                ctx.canvas.round_rect(btn_x, btn_y, pw, btn_h, 2.0, true, true);
-                ctx.canvas.set_fill_color(PdfColor::hex(COL_EMERALD));
-                ctx.canvas.draw_centered_string(PdfFont::HelveticaBold, 7.2, btn_x + pw / 2.0, btn_y + 7.0, "Pay Online >");
-                ctx.canvas.add_link_annotation(btn_x, btn_y, pw, btn_h, pay_u);
-                btn_x -= 7.0;
-            }
-        }
-        let lw = 76.0;
-        btn_x -= lw;
-        ctx.canvas.set_fill_color(PdfColor::WHITE);
-        ctx.canvas.set_stroke_color(PdfColor::hex(COL_INK));
-        ctx.canvas.set_line_width(0.8);
-        ctx.canvas.round_rect(btn_x, btn_y, lw, btn_h, 2.0, true, true);
-        ctx.canvas.set_fill_color(PdfColor::hex(COL_INK));
-        ctx.canvas.draw_centered_string(PdfFont::HelveticaBold, 7.2, btn_x + lw / 2.0, btn_y + 7.0, "Live Portal >");
-        ctx.canvas.add_link_annotation(btn_x, btn_y, lw, btn_h, p_url);
-    }
-
-    ctx.cur_y = block_y - 10.0;
-    ctx.mark_used();
-}
+// draw_customer_identity_card removed (PREPARED FOR section removed per user request)
 
 struct PortalCardData {
     title: String,
@@ -2017,10 +1911,10 @@ fn draw_statement_rows_and_totals(
                     }
                 }
 
-                // Debit (subtle red) / Credit (subtle green, or warm amber for Credit Note) / Running Balance
+                // Debit (bold crimson red) / Credit (bold emerald green or warm amber for Credit Note) / Running Balance
                 if row.debit > 0.004 {
                     ctx.canvas.set_fill_color(PdfColor::hex("#b91c1c"));
-                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.8, cols.x_debit + cols.w_debit - 4.8, first_line_y, &format_rs(row.debit));
+                    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.8, cols.x_debit + cols.w_debit - 4.8, first_line_y, &format_rs(row.debit));
                 } else {
                     ctx.canvas.set_fill_color(PdfColor::hex(COL_SUBTLE));
                     ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.8, cols.x_debit + cols.w_debit - 4.8, first_line_y, "-");
@@ -2032,7 +1926,7 @@ fn draw_statement_rows_and_totals(
                         _ => "#047857",
                     };
                     ctx.canvas.set_fill_color(PdfColor::hex(cr_col));
-                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.8, cols.x_credit + cols.w_credit - 4.8, first_line_y, &format_rs(row.credit));
+                    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.8, cols.x_credit + cols.w_credit - 4.8, first_line_y, &format_rs(row.credit));
                 } else {
                     ctx.canvas.set_fill_color(PdfColor::hex(COL_SUBTLE));
                     ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.8, cols.x_credit + cols.w_credit - 4.8, first_line_y, "-");
@@ -2261,7 +2155,7 @@ fn build_single_customer_portal_cards(c: &ComputedCustomerData, period_label: &s
                 ("AVG BILL:".to_string(), format_rs(c.avg_bill), COL_INK),
                 ("BILL CADENCE:".to_string(), format!("EVERY {} DAYS", c.bill_cadence_days), COL_INK),
                 ("AVG PMT:".to_string(), format_rs(c.avg_payment), COL_INK),
-                ("PMT SETTLEMENT:".to_string(), format!("{} DAYS", c.avg_settlement_days), COL_INK),
+                ("AVG PMT SETTLEMENT:".to_string(), format!("{} DAYS", c.avg_settlement_days), COL_INK),
             ],
             progress_pct: None,
             progress_caption: None,
@@ -2309,7 +2203,20 @@ fn render_separate_customer_sections(
         ctx.register_target(cust_key, ctx.cur_y);
         let cust_outline = Some(ctx.canvas.add_outline(&truncate_ascii(&cust.input.name, 42), ctx.current_page(), ctx.cur_y, parent_outline));
 
-        draw_customer_identity_card(ctx, cust, base_url);
+        // Clean 1-line customer section header (without PREPARED FOR block)
+        ctx.canvas.set_fill_color(PdfColor::BLACK);
+        ctx.canvas.draw_string(
+            PdfFont::HelveticaBold,
+            10.5,
+            MARGIN_X,
+            ctx.cur_y - 4.0,
+            &sanitize_ascii(&cust.input.name.to_ascii_uppercase()),
+        );
+        ctx.canvas.set_stroke_color(PdfColor::BLACK);
+        ctx.canvas.set_line_width(0.8);
+        ctx.canvas.line(MARGIN_X, ctx.cur_y - 10.0, MARGIN_X + CONTENT_W, ctx.cur_y - 10.0);
+        ctx.cur_y -= 18.0;
+        ctx.mark_used();
 
         let dest_prefix = format!("c{}-", cust.input.id);
         draw_quick_jump_index(ctx, &cust.year_groups, &dest_prefix);
@@ -2434,7 +2341,6 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
         let cards = build_single_customer_portal_cards(cust, &period_filter_label);
         draw_portal_metric_cards(&mut ctx, &cards);
         draw_single_customer_visual_strip(&mut ctx, cust);
-        draw_customer_identity_card(&mut ctx, cust, &req.base_url);
     } else {
         // ALL CUSTOMERS MODE (consolidated | separate | both)
         let mut all_txs: Vec<ProcessedTx> = Vec::new();
@@ -2584,7 +2490,7 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
                     ("AVG BILL:".to_string(), format_rs(firm_avg_bill), COL_INK),
                     ("BILL CADENCE:".to_string(), format!("EVERY {} DAYS", firm_cadence), COL_INK),
                     ("AVG PMT:".to_string(), format_rs(firm_avg_pmt), COL_EMERALD),
-                    ("PMT SETTLEMENT:".to_string(), format!("{} DAYS", firm_settle), COL_INK),
+                    ("AVG PMT SETTLEMENT:".to_string(), format!("{} DAYS", firm_settle), COL_INK),
                 ],
                 progress_pct: None,
                 progress_caption: None,
