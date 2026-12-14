@@ -554,7 +554,7 @@ fn group_by_year_and_month(rows: &[ProcessedTx], starting_bal: f64) -> Vec<YearG
 }
 
 fn compute_customer_data(cust: &LedgerCustomerInput, req: &LedgerPdfRequest, now_days: i64, now_ymd: CivilYmd) -> ComputedCustomerData {
-    let rust_bills: Vec<BillEntry> = cust
+    let mut rust_bills: Vec<BillEntry> = cust
         .bills
         .iter()
         .map(|b| BillEntry {
@@ -566,8 +566,9 @@ fn compute_customer_data(cust: &LedgerCustomerInput, req: &LedgerPdfRequest, now
             grand_total: b.amount,
         })
         .collect();
+    rust_bills.sort_by_key(|b| parse_date_to_days(&b.date).unwrap_or(now_days));
 
-    let rust_payments: Vec<PaymentEntry> = cust
+    let mut rust_payments: Vec<PaymentEntry> = cust
         .payments
         .iter()
         .map(|p| PaymentEntry {
@@ -580,10 +581,17 @@ fn compute_customer_data(cust: &LedgerCustomerInput, req: &LedgerPdfRequest, now
             payment_medium: p.payment_medium.clone(),
         })
         .collect();
+    rust_payments.sort_by_key(|p| parse_date_to_days(&p.date).unwrap_or(now_days));
 
     let fifo = execute_fifo_settlement(cust.opening_balance, &rust_bills, &rust_payments, now_days);
 
-    // Aging on unpaid bills
+    // Aging on unpaid bills + only the UNSETTLED portion of opening balance
+    let total_pmts_for_aging: f64 = rust_payments.iter().map(|p| p.amount).sum();
+    let remaining_opening = if cust.opening_balance > 0.0 {
+        round2((cust.opening_balance - total_pmts_for_aging).max(0.0))
+    } else {
+        0.0
+    };
     let unpaid: Vec<UnpaidBillItem> = rust_bills
         .iter()
         .filter_map(|b| {
@@ -600,7 +608,7 @@ fn compute_customer_data(cust: &LedgerCustomerInput, req: &LedgerPdfRequest, now
             })
         })
         .collect();
-    let aging = calculate_customer_aging(&unpaid, cust.opening_balance);
+    let aging = calculate_customer_aging(&unpaid, remaining_opening);
 
     // Build chronological combined stream
     #[derive(Clone)]
@@ -2737,5 +2745,59 @@ mod tests {
             // Verify every page has stream content (no empty page streams)
             assert!(!txt.contains("<< /Length 0 >>"));
         }
+    }
+
+    #[test]
+    fn aging_sum_matches_closing_balance_when_opening_balance_is_settled() {
+        let cust = LedgerCustomerInput {
+            id: "jaganath".to_string(),
+            name: "JAGANATH AY AUSHADHALAYA".to_string(),
+            phone: String::new(),
+            email: String::new(),
+            address: String::new(),
+            gstin: String::new(),
+            ledger_token: "tok_jag".to_string(),
+            opening_balance: 7352.0,
+            credit_limit: None,
+            bills: vec![
+                LedgerBillInput {
+                    id: "b1".to_string(),
+                    invoice_no: "INV-1".to_string(),
+                    date: "2026-06-01".to_string(),
+                    due_date: None,
+                    amount: 213736.0,
+                },
+            ],
+            payments: vec![
+                LedgerPaymentInput {
+                    id: "p1".to_string(),
+                    reference_no: "PMT-1".to_string(),
+                    date: "2026-07-01".to_string(),
+                    amount: 215056.0,
+                    is_credit_note: false,
+                    payment_medium: Some("NEFT".to_string()),
+                },
+            ],
+        };
+        let req = LedgerPdfRequest {
+            scope: "single".to_string(),
+            mode: "consolidated".to_string(),
+            period_label: "All Time".to_string(),
+            period_from: None,
+            period_to: None,
+            generated_at: "14 Dec 2026".to_string(),
+            base_url: "https://mac.faizal.uk".to_string(),
+            time_filter: "all".to_string(),
+            custom_month: String::new(),
+            custom_year: String::new(),
+            search: String::new(),
+            current_date_days: 20801,
+            app_settings: HashMap::new(),
+            customers: vec![cust.clone()],
+        };
+        let computed = compute_customer_data(&cust, &req, 20801, civil_from_days(20801));
+        assert!((computed.closing_balance - 6032.0).abs() < 0.01);
+        let aging_sum = computed.aging_0_7 + computed.aging_8_15 + computed.aging_16_30 + computed.aging_over_30;
+        assert!((aging_sum - computed.closing_balance).abs() < 0.01);
     }
 }
