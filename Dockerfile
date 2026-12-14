@@ -1,4 +1,23 @@
 # ==========================================================
+# STAGE 0: Build Rust UCA Portal Edge Gateway
+# ==========================================================
+FROM rust:1.83-bookworm AS rust-builder
+WORKDIR /build
+COPY services/portal-gateway/Cargo.toml services/portal-gateway/Cargo.lock ./
+COPY services/portal-gateway/src ./src
+RUN cargo build --release --locked 2>/dev/null || cargo build --release
+
+# ==========================================================
+# STAGE 0b: Build Unified Customer Portal SPA (customer-portal/dist)
+# ==========================================================
+FROM node:22-bookworm-slim AS portal-builder
+WORKDIR /portal
+COPY customer-portal/package*.json ./
+RUN npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+COPY customer-portal/ ./
+RUN npm run build
+
+# ==========================================================
 # STAGE 1: Build Frontend Assets & Native Backend Dependencies
 # ==========================================================
 FROM node:22-bookworm-slim AS builder
@@ -84,19 +103,24 @@ RUN mkdir -p database database/backups CloudStorage Wallpapers backend/uploads l
 # Copy files directly with node:node ownership to prevent layer duplication and save disk space
 COPY --chown=node:node --from=builder /app/node_modules ./node_modules
 COPY --chown=node:node --from=builder /app/dist ./dist
+COPY --chown=node:node --from=rust-builder /build/target/release/portal-gateway ./bin/portal-gateway
+COPY --chown=node:node --from=portal-builder /portal/dist ./customer-portal/dist
+COPY --chown=node:node scripts/start-container.sh ./scripts/start-container.sh
 COPY --chown=node:node package.json ./
 COPY --chown=node:node backend/ ./backend/
 COPY --chown=node:node frontend/ ./frontend/
 COPY --chown=node:node tools/ ./tools/
 
+RUN chmod +x ./scripts/start-container.sh ./bin/portal-gateway 2>/dev/null || true
+
 # Switch to non-root user for security
 USER node
 
-# Health check against unified /health endpoint
+# Health check against unified /health endpoint (Node + Rust Portal Gateway)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -f http://127.0.0.1:${PORT}/health || exit 1
+  CMD curl -f http://127.0.0.1:${PORT}/health && curl -f http://127.0.0.1:${PORTAL_PORT:-3005}/health || exit 1
 
-EXPOSE 3001
+EXPOSE 3001 3005
 
 ENTRYPOINT ["sh", "-c", "if [ -x /usr/bin/dumb-init ]; then exec /usr/bin/dumb-init -- \"$@\"; else exec \"$@\"; fi", "--"]
-CMD ["node", "backend/main/macos-api-server.js"]
+CMD ["sh", "scripts/start-container.sh"]

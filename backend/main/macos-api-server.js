@@ -110,6 +110,7 @@ const allowedOrigins = [
   'http://127.0.0.1:5173',
   'https://erp.faizal.uk',
   'https://mac.faizal.uk',
+  'https://uca.faizal.uk',
 ];
 
 app.use(cors({
@@ -398,7 +399,9 @@ const defaultProductionOrigins = new Set([
   'https://mac.faizal.uk',
   'http://mac.faizal.uk',
   'https://erp.faizal.uk',
-  'http://erp.faizal.uk'
+  'http://erp.faizal.uk',
+  'https://uca.faizal.uk',
+  'http://uca.faizal.uk'
 ]);
 
 function normalizeOrigin(origin) {
@@ -1416,7 +1419,13 @@ const renderApiDocumentationHtml = (doc) => `<!doctype html>
 </body>
 </html>`;
 
+const PORTAL_HOSTNAME = (process.env.PORTAL_HOSTNAME || 'uca.faizal.uk').toLowerCase();
+const PORTAL_REDIRECT_ENABLED = process.env.PORTAL_REDIRECT_ENABLED === 'true';
+
 app.get(['/p/:code', '/pay/:code', '/payment-gateway', '/payment-gateway.html'], (req, res) => {
+  if (PORTAL_REDIRECT_ENABLED && req.params.code) {
+    return res.redirect(302, `https://${PORTAL_HOSTNAME}/pay/${encodeURIComponent(req.params.code)}`);
+  }
   const htmlPath = path.join(__dirname, '../../dist/payment-gateway.html');
   if (require('fs').existsSync(htmlPath)) {
     return res.sendFile(htmlPath);
@@ -1433,6 +1442,11 @@ app.get(['/plant/:token', '/plant', '/order-fulfillment/:token', '/order-fulfill
 });
 
 app.get(['/customer-ledger', '/customer-ledger.html', '/ledger/:token', '/ledger', '/l/:token', '/l'], (req, res) => {
+  if (PORTAL_REDIRECT_ENABLED) {
+    const token = req.params.token || req.query.token || req.query.id;
+    const target = token ? `https://${PORTAL_HOSTNAME}/c/${encodeURIComponent(token)}` : `https://${PORTAL_HOSTNAME}/`;
+    return res.redirect(302, target);
+  }
   const htmlPath = path.join(__dirname, '../../dist/customer-ledger.html');
   if (require('fs').existsSync(htmlPath)) {
     return res.sendFile(htmlPath);
