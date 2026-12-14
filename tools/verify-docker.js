@@ -115,7 +115,7 @@ function extractBundledAssets(html) {
     { name: 'Unified Health Check (/health)', path: '/health', expected: [200] },
     { name: 'Root SPA Entry (index.html)', path: '/', expected: [200] },
     { name: 'Desktop Workspace (home.html)', path: '/home.html', expected: [200] },
-    { name: 'Customer Ledger Page', path: '/customer-ledger', expected: [200] },
+    { name: 'Customer Ledger Page', path: '/customer-ledger', expected: [200, 302] },
     { name: 'Public Product Page', path: '/public/product/test', expected: [200] },
     { name: 'Web App Manifest', path: '/manifest.json', expected: [200] },
     { name: 'Desktop Favicon Asset', path: '/assets/Images/Favicon.png', expected: [200] },

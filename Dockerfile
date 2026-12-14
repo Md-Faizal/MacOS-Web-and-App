@@ -1,7 +1,7 @@
 # ==========================================================
 # STAGE 0: Build Rust UCA Portal Edge Gateway
 # ==========================================================
-FROM rust:1.83-bookworm AS rust-builder
+FROM rust:1.83-slim-bookworm AS rust-builder
 WORKDIR /build
 COPY services/portal-gateway/Cargo.toml services/portal-gateway/Cargo.lock ./
 COPY services/portal-gateway/src ./src
