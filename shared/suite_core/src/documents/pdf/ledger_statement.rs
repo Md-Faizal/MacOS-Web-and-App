@@ -983,8 +983,8 @@ fn draw_masthead(
     prepared_for: &str,
     from_str: &str,
     to_str: &str,
-    period_filter_label: &str,
-    status_badge: (&str, &str, &str),
+    _period_filter_label: &str,
+    _status_badge: (&str, &str, &str),
 ) {
     let comp_name = req
         .app_settings
@@ -992,122 +992,69 @@ fn draw_masthead(
         .map(String::as_str)
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("UTKAL CHEMICAL AUSHADHALAYA");
-    let comp_addr = req
-        .app_settings
-        .get("company_address_factory")
-        .map(String::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("Binaba Marg, Aska, Ganjam, Odisha - 761110");
-    let comp_phone = req
-        .app_settings
-        .get("company_phone")
-        .map(String::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("06822273304 / 943933330");
-    let comp_email = req.app_settings.get("company_email").map(String::as_str).unwrap_or("");
-    let comp_gstin = req
-        .app_settings
-        .get("company_gstin")
-        .map(String::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("21AIDPF4446J1ZL");
 
-    let box_h = 84.0;
-    let box_y = ctx.cur_y - box_h;
-    draw_brutalist_box(&mut ctx.canvas, MARGIN_X, box_y, CONTENT_W, box_h, 3.0);
+    let top_y = ctx.cur_y;
+    let right_x = MARGIN_X + CONTENT_W;
+    let center_x = MARGIN_X + (CONTENT_W - 56.0) / 2.0;
 
-    let pad_x = MARGIN_X + 12.0;
-    let right_x = MARGIN_X + CONTENT_W - 12.0;
-
-    // Left: Company + Portal Statement Title + Non-Truncating Period & Contact
-    ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-    ctx.canvas.draw_spaced_string(
-        PdfFont::HelveticaBold,
-        6.8,
-        pad_x,
-        box_y + box_h - 14.0,
-        &truncate_ascii(&format!("{}  //  {}", comp_name.to_ascii_uppercase(), subtitle.to_ascii_uppercase()), 74),
-        0.55,
-    );
-
+    // Centered Bold Masthead matching Customer Ledger Portal 13-12-2026.pdf
     ctx.canvas.set_fill_color(PdfColor::BLACK);
-    ctx.canvas.draw_string(
+    ctx.canvas.draw_centered_string(
         PdfFont::HelveticaBold,
-        14.0,
-        pad_x,
-        box_y + box_h - 32.0,
-        &truncate_ascii(prepared_for, 42),
+        18.0,
+        center_x,
+        top_y - 18.0,
+        &truncate_ascii(&comp_name.to_ascii_uppercase(), 34),
     );
 
     ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-    ctx.canvas.draw_string(
-        PdfFont::Helvetica,
-        7.3,
-        pad_x,
-        box_y + box_h - 45.0,
-        &truncate_ascii(&format!("{}  |  GSTIN: {}", comp_addr, comp_gstin), 74),
+    ctx.canvas.draw_centered_spaced_string(
+        PdfFont::HelveticaBold,
+        7.4,
+        center_x,
+        top_y - 31.0,
+        &truncate_ascii(&subtitle.to_ascii_uppercase(), 52),
+        0.75,
     );
 
-    // Clickable Tel & Email
-    let mut cx = pad_x;
-    let contact_y = box_y + box_h - 56.5;
-    let ph_label = format!("Tel: {}", sanitize_ascii(comp_phone));
-    ctx.canvas.set_fill_color(PdfColor::hex(COL_PRIMARY));
-    ctx.canvas.draw_string(PdfFont::Helvetica, 7.2, cx, contact_y, &ph_label);
-    let ph_w = ctx.canvas.string_width(PdfFont::Helvetica, 7.2, &ph_label);
-    let clean_tel: String = comp_phone.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect();
-    if !clean_tel.is_empty() {
-        ctx.canvas.add_link_annotation(cx, contact_y - 2.0, ph_w, 10.0, &format!("tel:{}", clean_tel));
-    }
-    cx += ph_w + 14.0;
-    if !comp_email.trim().is_empty() {
-        let em_label = sanitize_ascii(comp_email);
-        let em_w = ctx.canvas.string_width(PdfFont::Helvetica, 7.2, &em_label);
-        ctx.canvas.set_fill_color(PdfColor::hex(COL_PRIMARY));
-        ctx.canvas.draw_string(PdfFont::Helvetica, 7.2, cx, contact_y, &em_label);
-        ctx.canvas.add_link_annotation(cx, contact_y - 2.0, em_w, 10.0, &format!("mailto:{}", comp_email.trim()));
-    }
+    // Official Vector UCA Seal Logo on top-right
+    draw_uca_seal_logo(&mut ctx.canvas, right_x - 24.0, top_y - 17.5, 17.5, true);
 
-    // Bottom Strip inside Header Card: STATEMENT PERIOD (FROM - TO) + Generated (zero truncation!)
-    let strip_y = box_y + 20.0;
-    ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE));
+    // Double Black Rule below Masthead
+    let rule_y = top_y - 49.0;
+    ctx.canvas.set_stroke_color(PdfColor::BLACK);
+    ctx.canvas.set_line_width(1.8);
+    ctx.canvas.line(MARGIN_X, rule_y, right_x, rule_y);
     ctx.canvas.set_line_width(0.6);
-    ctx.canvas.line(pad_x, strip_y, right_x - 66.0, strip_y);
+    ctx.canvas.line(MARGIN_X, rule_y - 2.6, right_x, rule_y - 2.6);
 
-    ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-    ctx.canvas.draw_string(PdfFont::HelveticaBold, 6.4, pad_x, box_y + 7.5, "STATEMENT PERIOD (FROM - TO):");
+    // Clean Info Bar: CUSTOMER: ...  |  STATEMENT PERIOD (FROM - TO): ...  |  DATE: ...
+    let info_y = rule_y - 16.0;
     ctx.canvas.set_fill_color(PdfColor::BLACK);
     ctx.canvas.draw_string(
         PdfFont::HelveticaBold,
         7.2,
-        pad_x + 124.0,
-        box_y + 7.5,
-        &truncate_ascii(&format!("{} to {}  ({})", from_str, to_str, period_filter_label), 46),
+        MARGIN_X,
+        info_y,
+        &truncate_ascii(&format!("CUSTOMER: {}", prepared_for.to_ascii_uppercase()), 34),
+    );
+    ctx.canvas.draw_right_string(
+        PdfFont::HelveticaBold,
+        7.0,
+        right_x,
+        info_y,
+        &truncate_ascii(
+            &format!("STATEMENT PERIOD (FROM - TO): {} to {}  |  DATE: {}", from_str, to_str, req.generated_at),
+            84,
+        ),
     );
 
-    // Right: Official UCA Seal Logo + Status Pill
-    let seal_cx = right_x - 28.0;
-    let seal_cy = box_y + box_h - 33.0;
-    draw_uca_seal_logo(&mut ctx.canvas, seal_cx, seal_cy, 21.0, true);
-
-    let badge_w = 88.0;
-    let badge_h = 14.0;
-    let badge_x = right_x - badge_w - 64.0;
-    let badge_y = box_y + box_h - 21.0;
-    ctx.canvas.set_fill_color(PdfColor::hex(status_badge.1));
+    let bot_y = info_y - 7.0;
     ctx.canvas.set_stroke_color(PdfColor::BLACK);
     ctx.canvas.set_line_width(1.0);
-    ctx.canvas.rect(badge_x, badge_y, badge_w, badge_h, true, true);
-    ctx.canvas.set_fill_color(PdfColor::hex(status_badge.2));
-    ctx.canvas.draw_centered_string(
-        PdfFont::HelveticaBold,
-        6.2,
-        badge_x + badge_w / 2.0,
-        badge_y + 4.5,
-        status_badge.0,
-    );
+    ctx.canvas.line(MARGIN_X, bot_y, right_x, bot_y);
 
-    ctx.cur_y = box_y - 12.0;
+    ctx.cur_y = bot_y - 10.0;
     ctx.mark_used();
 }
 
@@ -1678,16 +1625,16 @@ struct ColLayout {
 
 fn table_cols(include_customer_col: bool) -> ColLayout {
     if include_customer_col {
-        // Total = 22 + 52 + 120 + 48 + 86 + 64 + 64 + 71.28 = 527.28
+        // Total = 54 + 128 + 58 + 84 + 60 + 72 + 71.28 = 527.28
         ColLayout {
             x_num: MARGIN_X,
-            w_num: 22.0,
-            x_date: MARGIN_X + 22.0,
-            w_date: 52.0,
-            x_col2: MARGIN_X + 74.0,
-            w_col2: 120.0,
-            x_col3: MARGIN_X + 194.0,
-            w_col3: 52.0,
+            w_num: 0.0,
+            x_date: MARGIN_X,
+            w_date: 54.0,
+            x_col2: MARGIN_X + 54.0,
+            w_col2: 128.0,
+            x_col3: MARGIN_X + 182.0,
+            w_col3: 58.0,
             x_col4: MARGIN_X + 240.0,
             w_col4: 84.0,
             x_debit: MARGIN_X + 324.0,
@@ -1725,8 +1672,8 @@ fn draw_table_header(ctx: &mut RenderContext, include_customer_col: bool) {
     let y = ctx.cur_y - hdr_h;
     let cols = table_cols(include_customer_col);
 
-    // Original customer-ledger.html #e5e7eb grey header bar bordered by 1.6pt #000000 black rules
-    ctx.canvas.set_fill_color(PdfColor::hex("#e5e7eb"));
+    // Pure white header bar bordered by 1.6pt #000000 black rules (matching Customer Ledger Portal PDF)
+    ctx.canvas.set_fill_color(PdfColor::WHITE);
     ctx.canvas.rect(MARGIN_X, y, CONTENT_W, hdr_h, false, true);
     ctx.canvas.set_stroke_color(PdfColor::BLACK);
     ctx.canvas.set_line_width(1.6);
@@ -2294,24 +2241,6 @@ fn render_separate_customer_sections(
 
         draw_customer_identity_card(ctx, cust, base_url);
 
-        let cards = build_single_customer_portal_cards(cust, &period_filter);
-        draw_portal_metric_cards(ctx, &cards);
-
-        draw_single_customer_visual_strip(ctx, cust);
-
-        ctx.ensure_space(20.0, None);
-        ctx.canvas.set_fill_color(PdfColor::hex(COL_INK));
-        ctx.canvas.draw_spaced_string(
-            PdfFont::HelveticaBold,
-            7.6,
-            MARGIN_X,
-            ctx.cur_y - 2.0,
-            &truncate_ascii(&format!("01 / GENERAL LEDGER JOURNAL - {}", cust.input.name.to_ascii_uppercase()), 74),
-            0.55,
-        );
-        ctx.cur_y -= 12.0;
-        ctx.mark_used();
-
         let dest_prefix = format!("c{}-", cust.input.id);
         draw_quick_jump_index(ctx, &cust.year_groups, &dest_prefix);
 
@@ -2331,6 +2260,10 @@ fn render_separate_customer_sections(
             false,
             &cust.input.ledger_token,
         );
+
+        let cards = build_single_customer_portal_cards(cust, &period_filter);
+        draw_portal_metric_cards(ctx, &cards);
+        draw_single_customer_visual_strip(ctx, cust);
     }
 }
 
@@ -2407,27 +2340,8 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
             ("RECONCILED", COL_STONE, COL_EMERALD)
         };
 
-        ctx.canvas.add_outline("Account Summary & Analytics", 0, TOP_START_Y, None);
+        ctx.canvas.add_outline("Statement Timeline", 0, TOP_START_Y, None);
         draw_masthead(&mut ctx, req, "Customer Statement of Account", &cust.input.name, &from_str, &to_str, &period_filter_label, badge);
-        draw_customer_identity_card(&mut ctx, cust, &req.base_url);
-
-        let cards = build_single_customer_portal_cards(cust, &period_filter_label);
-        draw_portal_metric_cards(&mut ctx, &cards);
-
-        draw_single_customer_visual_strip(&mut ctx, cust);
-
-        ctx.ensure_space(20.0, None);
-        ctx.canvas.set_fill_color(PdfColor::hex(COL_INK));
-        ctx.canvas.draw_spaced_string(
-            PdfFont::HelveticaBold,
-            7.6,
-            MARGIN_X,
-            ctx.cur_y - 2.0,
-            &truncate_ascii(&format!("01 / GENERAL LEDGER JOURNAL - {}", cust.input.name.to_ascii_uppercase()), 74),
-            0.55,
-        );
-        ctx.cur_y -= 12.0;
-        ctx.mark_used();
 
         draw_quick_jump_index(&mut ctx, &cust.year_groups, "");
 
@@ -2448,6 +2362,11 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
             false,
             &cust.input.ledger_token,
         );
+
+        let cards = build_single_customer_portal_cards(cust, &period_filter_label);
+        draw_portal_metric_cards(&mut ctx, &cards);
+        draw_single_customer_visual_strip(&mut ctx, cust);
+        draw_customer_identity_card(&mut ctx, cust, &req.base_url);
     } else {
         // ALL CUSTOMERS MODE (consolidated | separate | both)
         let mut all_txs: Vec<ProcessedTx> = Vec::new();
@@ -2554,62 +2473,57 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
         let firm_cadence = if cadence_n > 0 { (cadence_sum as f64 / cadence_n as f64).round() as i64 } else { 0 };
         let firm_settle = if settle_n > 0 { (settle_sum as f64 / settle_n as f64).round() as i64 } else { 0 };
 
-        draw_portal_metric_cards(
-            &mut ctx,
-            &[
-                PortalCardData {
-                    title: "TOTAL PURCHASES".to_string(),
-                    badge: Some((period_filter_label.to_ascii_uppercase(), "#f3f4f6", COL_INK)),
-                    big_value: Some(format_rs(total_billed_all)),
-                    sub_rows: vec![
-                        ("THIS MONTH:".to_string(), format_rs(firm_sales_m), COL_INK),
-                        ("THIS QUARTER:".to_string(), format_rs(firm_sales_q), COL_INK),
-                        ("THIS YEAR:".to_string(), format_rs(firm_sales_y), COL_INK),
-                    ],
-                    progress_pct: None,
-                },
-                PortalCardData {
-                    title: "AVERAGES & CADENCE".to_string(),
-                    badge: None,
-                    big_value: None,
-                    sub_rows: vec![
-                        ("AVG BILL:".to_string(), format_rs(firm_avg_bill), COL_INK),
-                        ("BILL CADENCE:".to_string(), format!("EVERY {} DAYS", firm_cadence), COL_INK),
-                        ("AVG PMT:".to_string(), format_rs(firm_avg_pmt), COL_EMERALD),
-                        ("PMT SETTLEMENT:".to_string(), format!("{} DAYS", firm_settle), COL_INK),
-                    ],
-                    progress_pct: None,
-                },
-                PortalCardData {
-                    title: "TRANSACTIONS".to_string(),
-                    badge: None,
-                    big_value: None,
-                    sub_rows: vec![
-                        ("TOTAL BILLS:".to_string(), format!("{}", firm_bills_cnt), COL_INK),
-                        ("TOTAL PMTS:".to_string(), format!("{}", firm_pmts_cnt), COL_EMERALD),
-                        ("LAST BILL:".to_string(), fmt_days_ago(min_bill_ago), COL_INK),
-                        ("LAST PMT:".to_string(), fmt_days_ago(min_pmt_ago), COL_INK),
-                    ],
-                    progress_pct: None,
-                },
-                PortalCardData {
-                    title: "NET OUTSTANDING".to_string(),
-                    badge: Some(if total_closing > 0.01 {
-                        ("DUE".to_string(), "#fef2f2", COL_CRIMSON)
-                    } else {
-                        ("SETTLED".to_string(), "#ecfdf5", COL_EMERALD)
-                    }),
-                    big_value: Some(format_rs(total_closing)),
-                    sub_rows: vec![
-                        ("INCL. OPENING:".to_string(), format_rs(total_opening), COL_MUTED),
-                        ("COLLECTED:".to_string(), format!("{}%", firm_coll_pct), COL_EMERALD),
-                    ],
-                    progress_pct: Some(firm_coll_pct),
-                },
-            ],
-        );
-
-        draw_all_customers_visual_strip(&mut ctx, &computed, &all_txs);
+        let firm_cards = [
+            PortalCardData {
+                title: "TOTAL PURCHASES".to_string(),
+                badge: Some((period_filter_label.to_ascii_uppercase(), "#f3f4f6", COL_INK)),
+                big_value: Some(format_rs(total_billed_all)),
+                sub_rows: vec![
+                    ("THIS MONTH:".to_string(), format_rs(firm_sales_m), COL_INK),
+                    ("THIS QUARTER:".to_string(), format_rs(firm_sales_q), COL_INK),
+                    ("THIS YEAR:".to_string(), format_rs(firm_sales_y), COL_INK),
+                ],
+                progress_pct: None,
+            },
+            PortalCardData {
+                title: "AVERAGES & CADENCE".to_string(),
+                badge: None,
+                big_value: None,
+                sub_rows: vec![
+                    ("AVG BILL:".to_string(), format_rs(firm_avg_bill), COL_INK),
+                    ("BILL CADENCE:".to_string(), format!("EVERY {} DAYS", firm_cadence), COL_INK),
+                    ("AVG PMT:".to_string(), format_rs(firm_avg_pmt), COL_EMERALD),
+                    ("PMT SETTLEMENT:".to_string(), format!("{} DAYS", firm_settle), COL_INK),
+                ],
+                progress_pct: None,
+            },
+            PortalCardData {
+                title: "TRANSACTIONS".to_string(),
+                badge: None,
+                big_value: None,
+                sub_rows: vec![
+                    ("TOTAL BILLS:".to_string(), format!("{}", firm_bills_cnt), COL_INK),
+                    ("TOTAL PMTS:".to_string(), format!("{}", firm_pmts_cnt), COL_EMERALD),
+                    ("LAST BILL:".to_string(), fmt_days_ago(min_bill_ago), COL_INK),
+                    ("LAST PMT:".to_string(), fmt_days_ago(min_pmt_ago), COL_INK),
+                ],
+                progress_pct: None,
+            },
+            PortalCardData {
+                title: "NET OUTSTANDING".to_string(),
+                badge: Some(if total_closing > 0.01 {
+                    ("DUE".to_string(), "#fef2f2", COL_CRIMSON)
+                } else {
+                    ("SETTLED".to_string(), "#ecfdf5", COL_EMERALD)
+                }),
+                big_value: Some(format_rs(total_closing)),
+                sub_rows: vec![
+                    ("INCL. OPENING:".to_string(), format_rs(total_opening), COL_MUTED),
+                    ("COLLECTED:".to_string(), format!("{}%", firm_coll_pct), COL_EMERALD),
+                ],
+                progress_pct: Some(firm_coll_pct),
+            },
+        ];
 
         if all_mode == "consolidated" || all_mode == "both" {
             let master_outline = Some(ctx.canvas.add_outline(
@@ -2618,22 +2532,6 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
                 ctx.cur_y,
                 None,
             ));
-            ctx.ensure_space(24.0, None);
-            ctx.canvas.set_fill_color(PdfColor::hex(COL_INK));
-            ctx.canvas.draw_spaced_string(
-                PdfFont::HelveticaBold,
-                7.8,
-                MARGIN_X,
-                ctx.cur_y - 2.0,
-                if all_mode == "both" {
-                    "01 / GENERAL LEDGER JOURNAL - CONSOLIDATED CHRONOLOGICAL"
-                } else {
-                    "01 / GENERAL LEDGER JOURNAL - CONSOLIDATED MASTER ACCOUNT"
-                },
-                0.55,
-            );
-            ctx.cur_y -= 13.0;
-            ctx.mark_used();
 
             let all_years = group_by_year_and_month(&all_txs, total_opening);
             draw_quick_jump_index(&mut ctx, &all_years, "all-");
@@ -2653,6 +2551,12 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
                 true,
                 "",
             );
+
+            draw_portal_metric_cards(&mut ctx, &firm_cards);
+            draw_all_customers_visual_strip(&mut ctx, &computed, &all_txs);
+        } else {
+            draw_portal_metric_cards(&mut ctx, &firm_cards);
+            draw_all_customers_visual_strip(&mut ctx, &computed, &all_txs);
         }
 
         if all_mode == "separate" || all_mode == "both" {
