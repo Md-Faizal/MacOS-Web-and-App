@@ -94,6 +94,8 @@ pub struct LedgerCustomerInput {
     #[serde(default)]
     pub opening_balance: f64,
     #[serde(default)]
+    pub credit_limit: Option<f64>,
+    #[serde(default)]
     pub bills: Vec<LedgerBillInput>,
     #[serde(default)]
     pub payments: Vec<LedgerPaymentInput>,
@@ -204,12 +206,20 @@ struct ComputedCustomerData {
     aging_16_30: f64,
     aging_over_30: f64,
     sales_this_month: f64,
+    sales_this_month_count: usize,
     sales_this_quarter: f64,
+    sales_this_quarter_count: usize,
     sales_this_year: f64,
+    sales_this_year_count: usize,
     avg_bill: f64,
     bill_cadence_days: i64,
     avg_payment: f64,
     avg_settlement_days: i64,
+    approved_credit_limit: f64,
+    available_buying_power: f64,
+    buying_power_pct: i64,
+    utilization_pct: i64,
+    is_credit_exceeded: bool,
     last_bill_days_ago: Option<i64>,
     last_pmt_days_ago: Option<i64>,
     visible_rows: Vec<ProcessedTx>,
@@ -727,11 +737,14 @@ fn compute_customer_data(cust: &LedgerCustomerInput, req: &LedgerPdfRequest, now
         100
     };
 
-    // Portal Metrics: Period sales breakdown, averages, cadence, and recency
+    // Portal Metrics: Period sales breakdown (with counts), averages, cadence, recency, and Buying Power
     let now_q = (now_ymd.month - 1) / 3;
     let mut sales_this_month = 0.0;
+    let mut sales_this_month_count = 0usize;
     let mut sales_this_quarter = 0.0;
+    let mut sales_this_quarter_count = 0usize;
     let mut sales_this_year = 0.0;
+    let mut sales_this_year_count = 0usize;
     let mut bill_days: Vec<i64> = Vec::with_capacity(cust.bills.len());
     for b in &cust.bills {
         let ymd = parse_ymd(&b.date).unwrap_or(now_ymd);
@@ -739,11 +752,14 @@ fn compute_customer_data(cust: &LedgerCustomerInput, req: &LedgerPdfRequest, now
         bill_days.push(d);
         if ymd.year == now_ymd.year {
             sales_this_year = round2(sales_this_year + b.amount);
+            sales_this_year_count += 1;
             if (ymd.month - 1) / 3 == now_q {
                 sales_this_quarter = round2(sales_this_quarter + b.amount);
+                sales_this_quarter_count += 1;
             }
             if ymd.month == now_ymd.month {
                 sales_this_month = round2(sales_this_month + b.amount);
+                sales_this_month_count += 1;
             }
         }
     }
@@ -787,6 +803,24 @@ fn compute_customer_data(cust: &LedgerCustomerInput, req: &LedgerPdfRequest, now
         0
     };
 
+    // Industrial Credit Limit & Available Buying Power (matches customer-pattern-engine.js)
+    let manual_limit = cust.credit_limit.unwrap_or(0.0);
+    let approved_credit_limit = if manual_limit > 0.0 {
+        round2(manual_limit)
+    } else if avg_bill > 0.0 {
+        let interval = bill_cadence_days.max(1) as f64;
+        let pipeline_ratio = ((avg_settlement_days.max(0) as f64) / interval).max(1.0);
+        let multiplier = (pipeline_ratio * 1.25).clamp(1.5, 2.5);
+        (((avg_bill * multiplier) / 5000.0).round() * 5000.0).max(25000.0)
+    } else {
+        50000.0
+    };
+    let utilized = closing_balance.max(0.0);
+    let available_buying_power = round2((approved_credit_limit - utilized).max(0.0));
+    let utilization_pct = ((utilized / approved_credit_limit.max(1.0)) * 100.0).round().clamp(0.0, 100.0) as i64;
+    let buying_power_pct = (100 - utilization_pct).max(0);
+    let is_credit_exceeded = utilized > approved_credit_limit;
+
     ComputedCustomerData {
         input: cust.clone(),
         opening_balance: round2(cust.opening_balance),
@@ -803,12 +837,20 @@ fn compute_customer_data(cust: &LedgerCustomerInput, req: &LedgerPdfRequest, now
         aging_16_30: aging.ageing_16_to_30,
         aging_over_30: aging.ageing_over_30,
         sales_this_month,
+        sales_this_month_count,
         sales_this_quarter,
+        sales_this_quarter_count,
         sales_this_year,
+        sales_this_year_count,
         avg_bill,
         bill_cadence_days,
         avg_payment,
         avg_settlement_days,
+        approved_credit_limit,
+        available_buying_power,
+        buying_power_pct,
+        utilization_pct,
+        is_credit_exceeded,
         last_bill_days_ago,
         last_pmt_days_ago,
         visible_rows,
@@ -1171,177 +1213,121 @@ struct PortalCardData {
     badge: Option<(String, &'static str, &'static str)>, // (text, bg, fg)
     big_value: Option<String>,
     sub_rows: Vec<(String, String, &'static str)>, // (left_label, right_val, val_hex)
-    progress_pct: Option<i64>,
+    progress_pct: Option<(i64, &'static str)>,      // (pct, fill_hex)
+    progress_caption: Option<String>,
 }
 
 fn draw_portal_metric_cards(ctx: &mut RenderContext, cards: &[PortalCardData]) {
     if cards.is_empty() {
         return;
     }
-    let gap = 16.0;
+    let gap = 14.0;
     let cols_per_row = 3usize;
     let card_w = (CONTENT_W - gap * ((cols_per_row - 1) as f64)) / (cols_per_row as f64);
     for (row_idx, chunk) in cards.chunks(cols_per_row).enumerate() {
-        let card_h = if row_idx == 0 { 198.4 } else { 94.0 };
-        if row_idx == 0 && ctx.cur_y > PAGE_H - 562.4 && ctx.cur_y - (PAGE_H - 562.4) < 34.0 {
-            ctx.cur_y = PAGE_H - 562.4;
-        }
-        ctx.ensure_space(card_h + 10.0, None);
+        let card_h = if row_idx == 0 { 142.0 } else { 126.0 };
+        ctx.ensure_space(card_h + 12.0, None);
         let y = ctx.cur_y - card_h;
 
         for (i, c) in chunk.iter().enumerate() {
             let x = MARGIN_X + (i as f64) * (card_w + gap);
-            draw_brutalist_box(&mut ctx.canvas, x, y, card_w, card_h, 3.2);
+            draw_brutalist_box(&mut ctx.canvas, x, y, card_w, card_h, 3.0);
 
-            let pad = 16.0;
+            let pad = 13.0;
             let inner_w = card_w - pad * 2.0;
             let top_y = y + card_h;
 
-            if row_idx == 0 {
-                let title_max_w = if c.badge.is_some() { inner_w - 42.0 } else { inner_w };
-                let title_lines = ctx.canvas.wrap_text(PdfFont::HelveticaBold, 10.0, &c.title, title_max_w);
-                ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-                for (ti, tline) in title_lines.iter().take(2).enumerate() {
-                    ctx.canvas.draw_string(PdfFont::HelveticaBold, 10.0, x + pad, top_y - 26.0 - (ti as f64 * 13.5), tline);
-                }
+            let title_max_w = if c.badge.is_some() { inner_w - 46.0 } else { inner_w };
+            let title_lines = ctx.canvas.wrap_text(PdfFont::HelveticaBold, 8.6, &c.title, title_max_w);
+            ctx.canvas.set_fill_color(PdfColor::hex("#334155"));
+            for (ti, tline) in title_lines.iter().take(2).enumerate() {
+                ctx.canvas.draw_string(PdfFont::HelveticaBold, 8.6, x + pad, top_y - 18.0 - (ti as f64 * 10.5), tline);
+            }
 
-                if let Some((b_txt, b_bg, b_fg)) = &c.badge {
-                    let b_lines = ctx.canvas.wrap_text(PdfFont::HelveticaBold, 6.2, b_txt, 26.0);
-                    let bh = if b_lines.len() > 1 { 22.0 } else { 14.0 };
-                    let bw = 36.0;
-                    let bx = x + card_w - pad - bw;
-                    let by = top_y - 20.0 - bh;
-                    ctx.canvas.set_fill_color(PdfColor::hex(b_bg));
-                    ctx.canvas.set_stroke_color(PdfColor::BLACK);
-                    ctx.canvas.set_line_width(0.8);
-                    ctx.canvas.rect(bx, by, bw, bh, true, true);
-                    ctx.canvas.set_fill_color(PdfColor::hex(b_fg));
-                    if b_lines.len() > 1 {
-                        ctx.canvas.draw_string(PdfFont::HelveticaBold, 6.2, bx + 4.5, by + bh - 8.5, &b_lines[0]);
-                        ctx.canvas.draw_string(PdfFont::HelveticaBold, 6.2, bx + 4.5, by + bh - 17.0, &b_lines[1]);
-                    } else {
-                        ctx.canvas.draw_centered_string(PdfFont::HelveticaBold, 6.0, bx + bw / 2.0, by + 4.5, b_txt);
-                    }
-                }
-
+            if let Some((b_txt, b_bg, b_fg)) = &c.badge {
+                let b_lines = ctx.canvas.wrap_text(PdfFont::HelveticaBold, 5.8, b_txt, 42.0);
+                let bh = if b_lines.len() > 1 { 19.0 } else { 13.0 };
+                let bw = (ctx.canvas.string_width(PdfFont::HelveticaBold, 5.8, b_txt) + 10.0).clamp(36.0, 68.0);
+                let bx = x + card_w - pad - bw;
+                let by = top_y - 11.0 - bh;
+                ctx.canvas.set_fill_color(PdfColor::hex(b_bg));
                 ctx.canvas.set_stroke_color(PdfColor::BLACK);
-                ctx.canvas.set_line_width(1.3);
-                ctx.canvas.line(x + pad, top_y - 56.8, x + card_w - pad, top_y - 56.8);
-
-                let mut cur_ry;
-                let row_step;
-                if let Some(big) = &c.big_value {
-                    let mut sz = 16.5;
-                    while ctx.canvas.string_width(PdfFont::HelveticaBold, sz, big) > inner_w && sz > 9.5 {
-                        sz -= 0.5;
-                    }
-                    cur_ry = top_y - 128.0;
-                    ctx.canvas.set_fill_color(PdfColor::BLACK);
-                    ctx.canvas.draw_string(PdfFont::HelveticaBold, sz, x + pad, cur_ry, big);
-                    cur_ry -= 12.0;
-                    ctx.canvas.save_state();
-                    ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE));
-                    ctx.canvas.set_line_width(0.8);
-                    ctx.canvas.set_dash(2.2, 2.2);
-                    ctx.canvas.line(x + pad, cur_ry, x + card_w - pad, cur_ry);
-                    ctx.canvas.restore_state();
-                    cur_ry -= 14.0;
-                    row_step = 14.0;
+                ctx.canvas.set_line_width(0.8);
+                ctx.canvas.rect(bx, by, bw, bh, true, true);
+                ctx.canvas.set_fill_color(PdfColor::hex(b_fg));
+                if b_lines.len() > 1 {
+                    ctx.canvas.draw_centered_string(PdfFont::HelveticaBold, 5.8, bx + bw / 2.0, by + bh - 7.5, &b_lines[0]);
+                    ctx.canvas.draw_centered_string(PdfFont::HelveticaBold, 5.8, bx + bw / 2.0, by + bh - 15.0, &b_lines[1]);
                 } else {
-                    cur_ry = top_y - 78.0;
-                    row_step = 20.0;
+                    ctx.canvas.draw_centered_string(PdfFont::HelveticaBold, 5.8, bx + bw / 2.0, by + 4.0, b_txt);
                 }
+            }
 
-                for (idx, (lbl, val, val_hex)) in c.sub_rows.iter().enumerate() {
-                    if c.big_value.is_none() && idx == 2 {
-                        ctx.canvas.save_state();
-                        ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE));
-                        ctx.canvas.set_line_width(0.8);
-                        ctx.canvas.set_dash(2.2, 2.2);
-                        ctx.canvas.line(x + pad, cur_ry + 11.0, x + card_w - pad, cur_ry + 11.0);
-                        ctx.canvas.restore_state();
-                        cur_ry -= 7.0;
-                    }
-                    ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-                    ctx.canvas.draw_string(PdfFont::Helvetica, 7.6, x + pad, cur_ry, lbl);
-                    ctx.canvas.set_fill_color(PdfColor::hex(val_hex));
-                    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 8.0, x + card_w - pad, cur_ry, &truncate_ascii(val, 20));
-                    cur_ry -= row_step;
+            let rule_offset = if title_lines.len() > 1 { 34.0 } else { 27.0 };
+            ctx.canvas.set_stroke_color(PdfColor::BLACK);
+            ctx.canvas.set_line_width(1.25);
+            ctx.canvas.line(x + pad, top_y - rule_offset, x + card_w - pad, top_y - rule_offset);
+
+            let mut cur_ry;
+            let row_step;
+            if let Some(big) = &c.big_value {
+                let mut sz = 16.5;
+                while ctx.canvas.string_width(PdfFont::HelveticaBold, sz, big) > inner_w && sz > 9.5 {
+                    sz -= 0.5;
                 }
+                cur_ry = top_y - rule_offset - 24.0;
+                ctx.canvas.set_fill_color(PdfColor::BLACK);
+                ctx.canvas.draw_string(PdfFont::HelveticaBold, sz, x + pad, cur_ry, big);
+                cur_ry -= 10.0;
+                ctx.canvas.save_state();
+                ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE));
+                ctx.canvas.set_line_width(0.75);
+                ctx.canvas.set_dash(2.0, 2.0);
+                ctx.canvas.line(x + pad, cur_ry, x + card_w - pad, cur_ry);
+                ctx.canvas.restore_state();
+                cur_ry -= 14.0;
+                row_step = 15.0;
             } else {
-                let p_sm = 11.0;
-                let iw_sm = card_w - p_sm * 2.0;
-                ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-                ctx.canvas.draw_string(PdfFont::HelveticaBold, 7.6, x + p_sm, top_y - 15.5, &c.title);
+                cur_ry = top_y - rule_offset - 19.0;
+                row_step = 17.0;
+            }
 
-                if let Some((b_txt, b_bg, b_fg)) = &c.badge {
-                    let bw = (ctx.canvas.string_width(PdfFont::HelveticaBold, 5.6, b_txt) + 9.0).min(60.0);
-                    let bh = 12.0;
-                    let bx = x + card_w - p_sm - bw;
-                    let by = top_y - 18.0;
-                    ctx.canvas.set_fill_color(PdfColor::hex(b_bg));
-                    ctx.canvas.set_stroke_color(PdfColor::BLACK);
-                    ctx.canvas.set_line_width(0.75);
-                    ctx.canvas.rect(bx, by, bw, bh, true, true);
-                    ctx.canvas.set_fill_color(PdfColor::hex(b_fg));
-                    ctx.canvas.draw_centered_string(PdfFont::HelveticaBold, 5.6, bx + bw / 2.0, by + 3.6, b_txt);
-                }
-
-                ctx.canvas.set_stroke_color(PdfColor::BLACK);
-                ctx.canvas.set_line_width(1.2);
-                ctx.canvas.line(x + p_sm, top_y - 22.0, x + card_w - p_sm, top_y - 22.0);
-
-                let mut cur_ry = top_y - 42.0;
-                if let Some(big) = &c.big_value {
-                    let mut sz = 15.5;
-                    while ctx.canvas.string_width(PdfFont::HelveticaBold, sz, big) > iw_sm && sz > 9.0 {
-                        sz -= 0.5;
-                    }
-                    ctx.canvas.set_fill_color(PdfColor::BLACK);
-                    ctx.canvas.draw_string(PdfFont::HelveticaBold, sz, x + p_sm, cur_ry, big);
-                    cur_ry -= 10.0;
+            for (idx, (lbl, val, val_hex)) in c.sub_rows.iter().enumerate() {
+                if c.big_value.is_none() && idx == 2 {
                     ctx.canvas.save_state();
                     ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE));
-                    ctx.canvas.set_line_width(0.7);
+                    ctx.canvas.set_line_width(0.75);
                     ctx.canvas.set_dash(2.0, 2.0);
-                    ctx.canvas.line(x + p_sm, cur_ry, x + card_w - p_sm, cur_ry);
+                    ctx.canvas.line(x + pad, cur_ry + 10.5, x + card_w - pad, cur_ry + 10.5);
                     ctx.canvas.restore_state();
-                    cur_ry -= 13.0;
+                    cur_ry -= 6.0;
                 }
+                ctx.canvas.set_fill_color(PdfColor::hex("#475569"));
+                ctx.canvas.draw_string(PdfFont::HelveticaBold, 7.1, x + pad, cur_ry, lbl);
+                ctx.canvas.set_fill_color(PdfColor::hex(val_hex));
+                ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.6, x + card_w - pad, cur_ry, &truncate_ascii(val, 22));
+                cur_ry -= row_step;
+            }
 
-                for (idx, (lbl, val, val_hex)) in c.sub_rows.iter().enumerate() {
-                    if c.big_value.is_none() && idx == 2 {
-                        ctx.canvas.save_state();
-                        ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE));
-                        ctx.canvas.set_line_width(0.7);
-                        ctx.canvas.set_dash(2.0, 2.0);
-                        ctx.canvas.line(x + p_sm, cur_ry + 8.5, x + card_w - p_sm, cur_ry + 8.5);
-                        ctx.canvas.restore_state();
-                        cur_ry -= 5.0;
-                    }
+            if let Some((pct, fill_hex)) = c.progress_pct {
+                let bar_y = y + 16.0;
+                ctx.canvas.set_fill_color(PdfColor::hex(COL_STONE));
+                ctx.canvas.set_stroke_color(PdfColor::BLACK);
+                ctx.canvas.set_line_width(0.8);
+                ctx.canvas.rect(x + pad, bar_y, inner_w, 6.0, true, true);
+                let ratio = (pct as f64 / 100.0).clamp(0.0, 1.0);
+                if ratio > 0.005 {
+                    ctx.canvas.set_fill_color(PdfColor::hex(fill_hex));
+                    ctx.canvas.rect(x + pad, bar_y, (inner_w * ratio).max(3.0), 6.0, false, true);
+                }
+                if let Some(cap) = &c.progress_caption {
                     ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-                    ctx.canvas.draw_string(PdfFont::Helvetica, 7.0, x + p_sm, cur_ry, lbl);
-                    ctx.canvas.set_fill_color(PdfColor::hex(val_hex));
-                    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.2, x + card_w - p_sm, cur_ry, &truncate_ascii(val, 18));
-                    cur_ry -= 13.5;
-                }
-
-                if let Some(pct) = c.progress_pct {
-                    let bar_y = y + 10.0;
-                    ctx.canvas.set_fill_color(PdfColor::hex(COL_STONE));
-                    ctx.canvas.set_stroke_color(PdfColor::BLACK);
-                    ctx.canvas.set_line_width(0.8);
-                    ctx.canvas.rect(x + p_sm, bar_y, iw_sm, 6.0, true, true);
-                    let ratio = (pct as f64 / 100.0).clamp(0.0, 1.0);
-                    if ratio > 0.005 {
-                        ctx.canvas.set_fill_color(PdfColor::hex(COL_EMERALD));
-                        ctx.canvas.rect(x + p_sm, bar_y, (iw_sm * ratio).max(3.0), 6.0, false, true);
-                    }
+                    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 6.2, x + card_w - pad, y + 6.5, cap);
                 }
             }
         }
 
-        ctx.cur_y = y - 10.0;
+        ctx.cur_y = y - 12.0;
         ctx.mark_used();
     }
 }
@@ -1808,21 +1794,21 @@ fn draw_statement_rows_and_totals(
     let cols = table_cols(include_customer_col);
 
     // Opening / Brought Forward Row (exact match: uppercase bold + dashes + Rs.)
-    ctx.ensure_space(19.0, Some(include_customer_col));
-    let op_h = 18.0;
+    ctx.ensure_space(22.0, Some(include_customer_col));
+    let op_h = 20.0;
     let op_y = ctx.cur_y - op_h;
     ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE_LIGHT));
     ctx.canvas.set_line_width(0.45);
     ctx.canvas.line(MARGIN_X, op_y, MARGIN_X + CONTENT_W, op_y);
 
     ctx.canvas.set_fill_color(PdfColor::BLACK);
-    ctx.canvas.draw_string(PdfFont::Helvetica, 7.2, cols.x_date + 4.8, op_y + 5.8, "-");
-    ctx.canvas.draw_string(PdfFont::HelveticaBold, 6.8, cols.x_col2 + 4.8, op_y + 5.8, &opening_label.to_ascii_uppercase());
-    ctx.canvas.draw_string(PdfFont::Helvetica, 7.2, cols.x_col3 + 4.8, op_y + 5.8, "-");
-    ctx.canvas.draw_string(PdfFont::Helvetica, 7.2, cols.x_col4 + 4.8, op_y + 5.8, "-");
-    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.2, cols.x_debit + cols.w_debit - 4.8, op_y + 5.8, "-");
-    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.2, cols.x_credit + cols.w_credit - 4.8, op_y + 5.8, "-");
-    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.4, cols.x_bal + cols.w_bal - 4.8, op_y + 5.8, &format_rs(brought_forward));
+    ctx.canvas.draw_string(PdfFont::Helvetica, 7.6, cols.x_date + 4.8, op_y + 6.5, "-");
+    ctx.canvas.draw_string(PdfFont::HelveticaBold, 7.4, cols.x_col2 + 4.8, op_y + 6.5, &opening_label.to_ascii_uppercase());
+    ctx.canvas.draw_string(PdfFont::Helvetica, 7.6, cols.x_col3 + 4.8, op_y + 6.5, "-");
+    ctx.canvas.draw_string(PdfFont::Helvetica, 7.6, cols.x_col4 + 4.8, op_y + 6.5, "-");
+    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.6, cols.x_debit + cols.w_debit - 4.8, op_y + 6.5, "-");
+    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.6, cols.x_credit + cols.w_credit - 4.8, op_y + 6.5, "-");
+    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.8, cols.x_bal + cols.w_bal - 4.8, op_y + 6.5, &format_rs(brought_forward));
     ctx.cur_y = op_y;
     ctx.mark_used();
 
@@ -1844,9 +1830,10 @@ fn draw_statement_rows_and_totals(
     let mut row_seq: usize = 0;
 
     for (_y_idx, yg) in year_groups.iter().enumerate() {
-        // Ultra-compact Year Breakpoint so table + cards fit cleanly on Page 1 like reference PDF
-        ctx.ensure_space(30.0, Some(include_customer_col));
-        let yb_h = 10.5;
+        // Clean, readable Year Breakpoint
+        ctx.ensure_space(38.0, Some(include_customer_col));
+        ctx.cur_y -= 3.0;
+        let yb_h = 15.0;
         let yb_y = ctx.cur_y - yb_h;
 
         let year_key = format!("{}year-{}", dest_prefix, yg.year);
@@ -1854,11 +1841,11 @@ fn draw_statement_rows_and_totals(
         let y_outline = Some(ctx.canvas.add_outline(&format!("Year {}", yg.year), ctx.current_page(), yb_y + yb_h + 4.0, parent_outline));
 
         ctx.canvas.set_stroke_color(PdfColor::BLACK);
-        ctx.canvas.set_line_width(0.8);
+        ctx.canvas.set_line_width(0.9);
         ctx.canvas.line(MARGIN_X, yb_y + yb_h, MARGIN_X + CONTENT_W, yb_y + yb_h);
 
         ctx.canvas.set_fill_color(PdfColor::BLACK);
-        ctx.canvas.draw_string(PdfFont::HelveticaBold, 6.6, MARGIN_X + 4.8, yb_y + 2.6, &format!("YEAR {}", yg.year));
+        ctx.canvas.draw_string(PdfFont::HelveticaBold, 7.5, MARGIN_X + 4.8, yb_y + 4.2, &format!("YEAR {}", yg.year));
 
         let b_lbl = if yg.bills_count == 1 { "Bill" } else { "Bills" };
         let p_lbl = if yg.pmts_count == 1 { "Pmt" } else { "Pmts" };
@@ -1872,15 +1859,15 @@ fn draw_statement_rows_and_totals(
             format_rs(yg.pmts_total),
             format_rs(yg.closing_balance)
         );
-        ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-        ctx.canvas.draw_right_string(PdfFont::Helvetica, 6.0, MARGIN_X + CONTENT_W - 4.8, yb_y + 2.8, &y_summary);
+        ctx.canvas.set_fill_color(PdfColor::hex("#334155"));
+        ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 6.7, MARGIN_X + CONTENT_W - 4.8, yb_y + 4.4, &y_summary);
         ctx.cur_y = yb_y;
         ctx.mark_used();
 
         for mg in &yg.months {
-            // Ultra-compact Month Breakpoint (#f8fafc micro-strip, 8.5pt height)
-            ctx.ensure_space(22.0, Some(include_customer_col));
-            let mb_h = 8.5;
+            // Clean Month Breakpoint (#f8fafc strip, 13pt height)
+            ctx.ensure_space(30.0, Some(include_customer_col));
+            let mb_h = 13.0;
             let mb_y = ctx.cur_y - mb_h;
 
             let month_key = format!("{}month-{}", dest_prefix, mg.key);
@@ -1891,8 +1878,8 @@ fn draw_statement_rows_and_totals(
             ctx.canvas.rect(MARGIN_X, mb_y, CONTENT_W, mb_h, false, true);
 
             let pill_txt = mg.label.to_ascii_uppercase();
-            ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-            ctx.canvas.draw_string(PdfFont::HelveticaBold, 5.4, MARGIN_X + 4.8, mb_y + 2.2, &pill_txt);
+            ctx.canvas.set_fill_color(PdfColor::hex("#1e293b"));
+            ctx.canvas.draw_string(PdfFont::HelveticaBold, 6.4, MARGIN_X + 4.8, mb_y + 3.8, &pill_txt);
 
             let mb_lbl = if mg.bills_count == 1 { "Bill" } else { "Bills" };
             let mp_lbl = if mg.pmts_count == 1 { "Pmt" } else { "Pmts" };
@@ -1906,11 +1893,11 @@ fn draw_statement_rows_and_totals(
                 format_money_indian(mg.pmts_total),
                 format_rs(mg.closing_balance)
             );
-            ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-            ctx.canvas.draw_right_string(PdfFont::Helvetica, 5.4, MARGIN_X + CONTENT_W - 4.8, mb_y + 2.2, &m_summary);
+            ctx.canvas.set_fill_color(PdfColor::hex("#475569"));
+            ctx.canvas.draw_right_string(PdfFont::Helvetica, 6.2, MARGIN_X + CONTENT_W - 4.8, mb_y + 3.8, &m_summary);
 
             ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE_LIGHT));
-            ctx.canvas.set_line_width(0.35);
+            ctx.canvas.set_line_width(0.4);
             ctx.canvas.line(MARGIN_X, mb_y, MARGIN_X + CONTENT_W, mb_y);
 
             ctx.cur_y = mb_y;
@@ -1918,11 +1905,11 @@ fn draw_statement_rows_and_totals(
 
             for (_r_idx, row) in mg.rows.iter().enumerate() {
                 row_seq += 1;
-                // Pre-measure wrapped lines so dates, customer names & references NEVER overlap!
-                let font_sz = 7.1;
-                let line_h = 7.5;
+                // Comfortable, non-cramped transaction row spacing & crisp typography
+                let font_sz = 7.6;
+                let line_h = 9.4;
                 let date_str = format_ymd(row.ymd).to_ascii_uppercase();
-                let date_lines = ctx.canvas.wrap_text(PdfFont::Helvetica, 7.0, &date_str, 42.3);
+                let date_lines = ctx.canvas.wrap_text(PdfFont::Helvetica, 7.5, &date_str, 44.0);
                 let col2_lines = if include_customer_col {
                     ctx.canvas.wrap_text(PdfFont::HelveticaBold, font_sz, &sanitize_ascii(&row.customer_name), cols.w_col2 - 9.6)
                 } else {
@@ -1934,31 +1921,31 @@ fn draw_statement_rows_and_totals(
                 };
                 let ref_text = sanitize_ascii(&row.reference);
                 let ref_max_w = if include_customer_col { cols.w_col4 - 9.6 } else { cols.w_col3 - 9.6 };
-                let ref_lines = ctx.canvas.wrap_text(PdfFont::HelveticaBold, font_sz, &ref_text, ref_max_w);
+                let ref_lines = ctx.canvas.wrap_text(PdfFont::Helvetica, font_sz, &ref_text, ref_max_w);
                 let col4_lines = if include_customer_col {
                     vec![]
                 } else {
-                    ctx.canvas.wrap_text(PdfFont::Helvetica, 6.2, &sanitize_ascii(&row.status_text), cols.w_col4 - 9.6)
+                    ctx.canvas.wrap_text(PdfFont::Helvetica, 6.6, &sanitize_ascii(&row.status_text), cols.w_col4 - 9.6)
                 };
 
                 let max_lines = date_lines.len().max(col2_lines.len()).max(ref_lines.len()).max(col4_lines.len()).max(1);
-                let row_h = (max_lines as f64 * line_h + 3.8).max(11.5);
+                let row_h = (max_lines as f64 * line_h + 7.2).max(17.5);
 
                 ctx.ensure_space(row_h + 2.0, Some(include_customer_col));
                 let ry = ctx.cur_y - row_h;
 
                 // Ultra-clean hairline separator on pure white paper
                 ctx.canvas.set_stroke_color(PdfColor::hex(COL_RULE_LIGHT));
-                ctx.canvas.set_line_width(0.35);
+                ctx.canvas.set_line_width(0.4);
                 ctx.canvas.line(MARGIN_X, ry, MARGIN_X + CONTENT_W, ry);
 
-                let first_line_y = ry + row_h - 8.4;
+                let first_line_y = ry + row_h - 11.2;
                 let _ = row_seq;
 
-                // Date (uppercase monochrome with 2-line wrapping matching reference PDF)
+                // Date (uppercase monochrome with clean 2-line wrapping)
                 ctx.canvas.set_fill_color(PdfColor::BLACK);
                 for (di, dline) in date_lines.iter().enumerate() {
-                    ctx.canvas.draw_string(PdfFont::Helvetica, 7.0, cols.x_date + 4.8, first_line_y - (di as f64 * line_h), dline);
+                    ctx.canvas.draw_string(PdfFont::Helvetica, 7.5, cols.x_date + 4.8, first_line_y - (di as f64 * line_h), dline);
                 }
 
                 let type_label = match row.kind {
@@ -1986,51 +1973,51 @@ fn draw_statement_rows_and_totals(
                 if include_customer_col {
                     ctx.canvas.set_fill_color(PdfColor::BLACK);
                     for (li, line) in col2_lines.iter().enumerate() {
-                        ctx.canvas.draw_string(PdfFont::HelveticaBold, font_sz, cols.x_col2 + 4.0, first_line_y - (li as f64 * line_h), line);
+                        ctx.canvas.draw_string(PdfFont::HelveticaBold, font_sz, cols.x_col2 + 4.8, first_line_y - (li as f64 * line_h), line);
                     }
-                    ctx.canvas.draw_string(PdfFont::HelveticaBold, 6.8, cols.x_col3 + 3.0, first_line_y, type_label);
+                    ctx.canvas.draw_string(PdfFont::HelveticaBold, 7.1, cols.x_col3 + 4.0, first_line_y, type_label);
                     for (li, line) in ref_lines.iter().enumerate() {
                         let ly = first_line_y - (li as f64 * line_h);
-                        ctx.canvas.draw_string(PdfFont::Helvetica, font_sz, cols.x_col4 + 4.0, ly, line);
+                        ctx.canvas.draw_string(PdfFont::Helvetica, font_sz, cols.x_col4 + 4.8, ly, line);
                     }
                     if let Some(u) = &doc_url {
                         ctx.canvas.add_link_annotation(cols.x_col4 + 2.0, ry + 2.0, cols.w_col4 - 4.0, row_h - 4.0, u);
                     }
                 } else {
                     ctx.canvas.set_fill_color(PdfColor::BLACK);
-                    ctx.canvas.draw_string(PdfFont::HelveticaBold, 7.2, cols.x_col2 + 4.0, first_line_y, type_label);
+                    ctx.canvas.draw_string(PdfFont::HelveticaBold, 7.5, cols.x_col2 + 4.8, first_line_y, type_label);
                     for (li, line) in ref_lines.iter().enumerate() {
                         let ly = first_line_y - (li as f64 * line_h);
-                        ctx.canvas.draw_string(PdfFont::Helvetica, font_sz, cols.x_col3 + 4.0, ly, line);
+                        ctx.canvas.draw_string(PdfFont::Helvetica, font_sz, cols.x_col3 + 4.8, ly, line);
                     }
                     if let Some(u) = &doc_url {
                         ctx.canvas.add_link_annotation(cols.x_col3 + 2.0, ry + 2.0, cols.w_col3 - 4.0, row_h - 4.0, u);
                     }
                     ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
                     for (li, line) in col4_lines.iter().enumerate() {
-                        ctx.canvas.draw_string(PdfFont::Helvetica, 6.5, cols.x_col4 + 4.0, first_line_y - (li as f64 * line_h), line);
+                        ctx.canvas.draw_string(PdfFont::Helvetica, 6.7, cols.x_col4 + 4.8, first_line_y - (li as f64 * line_h), line);
                     }
                 }
 
                 // Debit / Credit / Running Balance (monochrome black like original PDF)
                 if row.debit > 0.004 {
                     ctx.canvas.set_fill_color(PdfColor::BLACK);
-                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.6, cols.x_debit + cols.w_debit - 4.0, first_line_y, &format_rs(row.debit));
+                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.8, cols.x_debit + cols.w_debit - 4.8, first_line_y, &format_rs(row.debit));
                 } else {
                     ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.6, cols.x_debit + cols.w_debit - 4.0, first_line_y, "-");
+                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.8, cols.x_debit + cols.w_debit - 4.8, first_line_y, "-");
                 }
 
                 if row.credit > 0.004 {
                     ctx.canvas.set_fill_color(PdfColor::BLACK);
-                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.6, cols.x_credit + cols.w_credit - 4.0, first_line_y, &format_rs(row.credit));
+                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.8, cols.x_credit + cols.w_credit - 4.8, first_line_y, &format_rs(row.credit));
                 } else {
                     ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.6, cols.x_credit + cols.w_credit - 4.0, first_line_y, "-");
+                    ctx.canvas.draw_right_string(PdfFont::Helvetica, 7.8, cols.x_credit + cols.w_credit - 4.8, first_line_y, "-");
                 }
 
                 ctx.canvas.set_fill_color(PdfColor::BLACK);
-                ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.7, cols.x_bal + cols.w_bal - 4.0, first_line_y, &format_rs(row.running_balance));
+                ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 8.0, cols.x_bal + cols.w_bal - 4.8, first_line_y, &format_rs(row.running_balance));
 
                 ctx.cur_y = ry;
                 ctx.mark_used();
@@ -2039,8 +2026,8 @@ fn draw_statement_rows_and_totals(
     }
 
     // GRAND TOTALS ROW AT BOTTOM OF TABLE (#e5e7eb grey bar + #000000 top & double bottom rules)
-    ctx.ensure_space(48.0, Some(include_customer_col));
-    let tot_h = 18.0;
+    ctx.ensure_space(60.0, Some(include_customer_col));
+    let tot_h = 24.0;
     let tot_y = ctx.cur_y - tot_h;
 
     ctx.canvas.set_fill_color(PdfColor::hex("#e5e7eb"));
@@ -2050,36 +2037,36 @@ fn draw_statement_rows_and_totals(
     ctx.canvas.line(MARGIN_X, tot_y + tot_h, MARGIN_X + CONTENT_W, tot_y + tot_h);
     ctx.canvas.line(MARGIN_X, tot_y, MARGIN_X + CONTENT_W, tot_y);
     ctx.canvas.set_line_width(0.6);
-    ctx.canvas.line(MARGIN_X, tot_y - 2.0, MARGIN_X + CONTENT_W, tot_y - 2.0);
+    ctx.canvas.line(MARGIN_X, tot_y - 2.4, MARGIN_X + CONTENT_W, tot_y - 2.4);
 
-    let ty = tot_y + 6.0;
+    let ty = tot_y + 8.2;
     ctx.canvas.set_fill_color(PdfColor::BLACK);
     ctx.canvas.draw_string(
         PdfFont::HelveticaBold,
-        7.1,
+        7.6,
         MARGIN_X + 4.8,
         ty,
         &format!("GRAND TOTALS ({} TRANSACTIONS)", total_tx_count),
     );
-    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.3, cols.x_debit + cols.w_debit - 4.8, ty, &format_rs(period_debit));
-    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.3, cols.x_credit + cols.w_credit - 4.8, ty, &format_rs(period_credit));
-    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.6, cols.x_bal + cols.w_bal - 4.8, ty, &format_rs(closing_balance));
+    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.8, cols.x_debit + cols.w_debit - 4.8, ty, &format_rs(period_debit));
+    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 7.8, cols.x_credit + cols.w_credit - 4.8, ty, &format_rs(period_credit));
+    ctx.canvas.draw_right_string(PdfFont::HelveticaBold, 8.2, cols.x_bal + cols.w_bal - 4.8, ty, &format_rs(closing_balance));
 
     // Reconciliation strip below Grand Totals
-    let rec_h = 14.0;
-    let rec_y = tot_y - 4.0 - rec_h;
+    let rec_h = 19.0;
+    let rec_y = tot_y - 7.0 - rec_h;
     ctx.canvas.set_fill_color(PdfColor::WHITE);
     ctx.canvas.set_stroke_color(PdfColor::BLACK);
-    ctx.canvas.set_line_width(0.75);
+    ctx.canvas.set_line_width(0.8);
     ctx.canvas.rect(MARGIN_X, rec_y, CONTENT_W, rec_h, true, true);
     ctx.canvas.set_fill_color(PdfColor::hex(COL_MUTED));
-    ctx.canvas.draw_string(PdfFont::HelveticaBold, 5.8, MARGIN_X + 6.0, rec_y + 4.8, "RECONCILIATION:");
+    ctx.canvas.draw_string(PdfFont::HelveticaBold, 6.4, MARGIN_X + 6.0, rec_y + 6.8, "RECONCILIATION:");
     ctx.canvas.set_fill_color(PdfColor::BLACK);
     ctx.canvas.draw_right_string(
         PdfFont::HelveticaBold,
-        6.7,
+        7.2,
         MARGIN_X + CONTENT_W - 6.0,
-        rec_y + 4.8,
+        rec_y + 6.8,
         &format!(
             "Opening/B.F. {}   +   Sales {}   -   Payments {}   =   Closing {}",
             format_rs(brought_forward),
@@ -2089,7 +2076,7 @@ fn draw_statement_rows_and_totals(
         ),
     );
 
-    ctx.cur_y = rec_y - 4.0;
+    ctx.cur_y = rec_y - 12.0;
     ctx.mark_used();
 }
 
@@ -2220,10 +2207,12 @@ fn fmt_days_ago(days: Option<i64>) -> String {
 }
 
 fn build_single_customer_portal_cards(c: &ComputedCustomerData, period_label: &str) -> Vec<PortalCardData> {
-    let health_badge = if c.closing_balance > 0.01 {
-        ("BALANCE DUE".to_string(), "#fef2f2", COL_CRIMSON)
+    let (health_badge, bp_bar_col) = if c.is_credit_exceeded {
+        (("LINE EXCEEDED".to_string(), "#fef2f2", COL_CRIMSON), COL_CRIMSON)
+    } else if c.utilization_pct > 70 {
+        (("NEARING LIMIT".to_string(), "#fffbeb", "#b45309"), "#f59e0b")
     } else {
-        ("HEALTHY".to_string(), "#ecfdf5", COL_EMERALD)
+        (("HEALTHY".to_string(), "#ecfdf5", COL_EMERALD), COL_EMERALD)
     };
     vec![
         PortalCardData {
@@ -2231,11 +2220,12 @@ fn build_single_customer_portal_cards(c: &ComputedCustomerData, period_label: &s
             badge: Some((period_label.to_ascii_uppercase(), "#f3f4f6", COL_INK)),
             big_value: Some(format_rs(c.total_billed)),
             sub_rows: vec![
-                ("THIS MONTH:".to_string(), format_rs(c.sales_this_month), COL_INK),
-                ("THIS QUARTER:".to_string(), format_rs(c.sales_this_quarter), COL_INK),
-                ("THIS YEAR:".to_string(), format_rs(c.sales_this_year), COL_INK),
+                ("THIS MONTH:".to_string(), format!("{} ({})", format_rs(c.sales_this_month), c.sales_this_month_count), COL_INK),
+                ("THIS QUARTER:".to_string(), format!("{} ({})", format_rs(c.sales_this_quarter), c.sales_this_quarter_count), COL_INK),
+                ("THIS YEAR:".to_string(), format!("{} ({})", format_rs(c.sales_this_year), c.sales_this_year_count), COL_INK),
             ],
             progress_pct: None,
+            progress_caption: None,
         },
         PortalCardData {
             title: "AVERAGES & CADENCE".to_string(),
@@ -2248,6 +2238,7 @@ fn build_single_customer_portal_cards(c: &ComputedCustomerData, period_label: &s
                 ("PMT SETTLEMENT:".to_string(), format!("{} DAYS", c.avg_settlement_days), COL_INK),
             ],
             progress_pct: None,
+            progress_caption: None,
         },
         PortalCardData {
             title: "TRANSACTIONS".to_string(),
@@ -2260,16 +2251,18 @@ fn build_single_customer_portal_cards(c: &ComputedCustomerData, period_label: &s
                 ("LAST PMT:".to_string(), fmt_days_ago(c.last_pmt_days_ago), COL_INK),
             ],
             progress_pct: None,
+            progress_caption: None,
         },
         PortalCardData {
-            title: "OUTSTANDING".to_string(),
+            title: "TOTAL OUTSTANDING".to_string(),
             badge: Some(health_badge),
             big_value: Some(format_rs(c.closing_balance.abs()) + if c.closing_balance < -0.004 { " CR" } else { "" }),
             sub_rows: vec![
                 ("INCL. OPENING:".to_string(), format_rs(c.opening_balance), COL_MUTED),
-                ("PAID:".to_string(), format!("{}%", c.paid_percent), COL_EMERALD),
+                ("BUYING POWER:".to_string(), format_rs(c.available_buying_power), bp_bar_col),
             ],
-            progress_pct: Some(c.paid_percent),
+            progress_pct: Some((c.buying_power_pct, bp_bar_col)),
+            progress_caption: Some(format!("LINE: {}", format_rs(c.approved_credit_limit))),
         },
     ]
 }
@@ -2486,22 +2479,32 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
         };
 
         let mut firm_sales_m = 0.0;
+        let mut firm_sales_m_cnt = 0usize;
         let mut firm_sales_q = 0.0;
+        let mut firm_sales_q_cnt = 0usize;
         let mut firm_sales_y = 0.0;
+        let mut firm_sales_y_cnt = 0usize;
         let mut firm_bills_cnt = 0usize;
         let mut firm_pmts_cnt = 0usize;
         let mut cadence_sum = 0i64;
         let mut cadence_n = 0i64;
         let mut settle_sum = 0i64;
         let mut settle_n = 0i64;
+        let mut firm_credit_line = 0.0;
+        let mut firm_buying_power = 0.0;
         let mut min_bill_ago: Option<i64> = None;
         let mut min_pmt_ago: Option<i64> = None;
         for c in &computed {
             firm_sales_m = round2(firm_sales_m + c.sales_this_month);
+            firm_sales_m_cnt += c.sales_this_month_count;
             firm_sales_q = round2(firm_sales_q + c.sales_this_quarter);
+            firm_sales_q_cnt += c.sales_this_quarter_count;
             firm_sales_y = round2(firm_sales_y + c.sales_this_year);
+            firm_sales_y_cnt += c.sales_this_year_count;
             firm_bills_cnt += c.input.bills.len();
             firm_pmts_cnt += c.input.payments.len();
+            firm_credit_line = round2(firm_credit_line + c.approved_credit_limit);
+            firm_buying_power = round2(firm_buying_power + c.available_buying_power);
             if c.bill_cadence_days > 0 {
                 cadence_sum += c.bill_cadence_days;
                 cadence_n += 1;
@@ -2521,6 +2524,18 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
         let firm_avg_pmt = if firm_pmts_cnt > 0 { round2(total_collected_all / firm_pmts_cnt as f64) } else { 0.0 };
         let firm_cadence = if cadence_n > 0 { (cadence_sum as f64 / cadence_n as f64).round() as i64 } else { 0 };
         let firm_settle = if settle_n > 0 { (settle_sum as f64 / settle_n as f64).round() as i64 } else { 0 };
+        let firm_bp_pct = if firm_credit_line > 0.01 {
+            ((firm_buying_power / firm_credit_line) * 100.0).round().clamp(0.0, 100.0) as i64
+        } else {
+            100
+        };
+        let firm_bp_col = if total_closing > firm_credit_line {
+            COL_CRIMSON
+        } else if firm_bp_pct < 30 {
+            "#f59e0b"
+        } else {
+            COL_EMERALD
+        };
 
         let firm_cards = [
             PortalCardData {
@@ -2528,11 +2543,12 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
                 badge: Some((period_filter_label.to_ascii_uppercase(), "#f3f4f6", COL_INK)),
                 big_value: Some(format_rs(total_billed_all)),
                 sub_rows: vec![
-                    ("THIS MONTH:".to_string(), format_rs(firm_sales_m), COL_INK),
-                    ("THIS QUARTER:".to_string(), format_rs(firm_sales_q), COL_INK),
-                    ("THIS YEAR:".to_string(), format_rs(firm_sales_y), COL_INK),
+                    ("THIS MONTH:".to_string(), format!("{} ({})", format_rs(firm_sales_m), firm_sales_m_cnt), COL_INK),
+                    ("THIS QUARTER:".to_string(), format!("{} ({})", format_rs(firm_sales_q), firm_sales_q_cnt), COL_INK),
+                    ("THIS YEAR:".to_string(), format!("{} ({})", format_rs(firm_sales_y), firm_sales_y_cnt), COL_INK),
                 ],
                 progress_pct: None,
+                progress_caption: None,
             },
             PortalCardData {
                 title: "AVERAGES & CADENCE".to_string(),
@@ -2545,6 +2561,7 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
                     ("PMT SETTLEMENT:".to_string(), format!("{} DAYS", firm_settle), COL_INK),
                 ],
                 progress_pct: None,
+                progress_caption: None,
             },
             PortalCardData {
                 title: "TRANSACTIONS".to_string(),
@@ -2557,6 +2574,7 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
                     ("LAST PMT:".to_string(), fmt_days_ago(min_pmt_ago), COL_INK),
                 ],
                 progress_pct: None,
+                progress_caption: None,
             },
             PortalCardData {
                 title: "NET OUTSTANDING".to_string(),
@@ -2568,9 +2586,10 @@ pub fn render_ledger_pdf(req: &LedgerPdfRequest) -> Result<Vec<u8>, String> {
                 big_value: Some(format_rs(total_closing)),
                 sub_rows: vec![
                     ("INCL. OPENING:".to_string(), format_rs(total_opening), COL_MUTED),
-                    ("COLLECTED:".to_string(), format!("{}%", firm_coll_pct), COL_EMERALD),
+                    ("BUYING POWER:".to_string(), format_rs(firm_buying_power), firm_bp_col),
                 ],
-                progress_pct: Some(firm_coll_pct),
+                progress_pct: Some((firm_bp_pct, firm_bp_col)),
+                progress_caption: Some(format!("LINE: {} | PAID: {}%", format_rs(firm_credit_line), firm_coll_pct)),
             },
         ];
 
@@ -2717,6 +2736,7 @@ mod tests {
             gstin: "21ABCDE1234F1Z5".to_string(),
             ledger_token: format!("tok_{}", id),
             opening_balance: 2500.0,
+            credit_limit: None,
             bills,
             payments,
         }

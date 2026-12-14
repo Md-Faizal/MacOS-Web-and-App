@@ -2488,6 +2488,7 @@ module.exports = function (db) {
             gstin: String(customer.gstin || ''),
             ledger_token: String(customer.ledger_token || ''),
             opening_balance: Number(customer.opening_balance || 0),
+            credit_limit: customer.credit_limit != null ? Number(customer.credit_limit) : null,
             bills: (outData.bills || []).map(b => ({
               id: String(b.id),
               invoice_no: String(b.invoice_no || ''),
