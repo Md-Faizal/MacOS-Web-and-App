@@ -1420,11 +1420,15 @@ const renderApiDocumentationHtml = (doc) => `<!doctype html>
 </html>`;
 
 const PORTAL_HOSTNAME = (process.env.PORTAL_HOSTNAME || 'uca.faizal.uk').toLowerCase();
-const PORTAL_REDIRECT_ENABLED = process.env.PORTAL_REDIRECT_ENABLED === 'true';
+const PORTAL_REDIRECT_ENABLED = process.env.PORTAL_REDIRECT_ENABLED !== 'false';
 
 app.get(['/p/:code', '/pay/:code', '/payment-gateway', '/payment-gateway.html'], (req, res) => {
-  if (PORTAL_REDIRECT_ENABLED && req.params.code) {
-    return res.redirect(302, `https://${PORTAL_HOSTNAME}/pay/${encodeURIComponent(req.params.code)}`);
+  if (PORTAL_REDIRECT_ENABLED) {
+    const code = req.params.code || req.query.code || req.query.c;
+    const target = code
+      ? `https://${PORTAL_HOSTNAME}/pay/${encodeURIComponent(String(code))}`
+      : `https://${PORTAL_HOSTNAME}/`;
+    return res.redirect(302, target);
   }
   const htmlPath = path.join(__dirname, '../../dist/payment-gateway.html');
   if (require('fs').existsSync(htmlPath)) {

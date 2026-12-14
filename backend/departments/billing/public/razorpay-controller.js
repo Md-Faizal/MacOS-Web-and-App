@@ -1,7 +1,12 @@
 'use strict';
 
 const crypto = require('crypto');
-const Razorpay = require('razorpay');
+let Razorpay = null;
+try {
+  Razorpay = require('razorpay');
+} catch (err) {
+  console.warn('[Billing/Razorpay] razorpay SDK not installed; checkout endpoint disabled:', err.message);
+}
 
 /**
  * Razorpay Standard Web Checkout Controller
@@ -9,6 +14,7 @@ const Razorpay = require('razorpay');
  */
 function createRazorpayController(db, { broadcastSSE } = {}) {
   function getClient() {
+    if (!Razorpay) return null;
     const keyId = process.env.RAZORPAY_KEY_ID || '';
     const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
     if (!keyId || !keySecret) {
