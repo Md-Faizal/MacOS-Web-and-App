@@ -517,6 +517,28 @@ impl PdfCanvas {
         ));
     }
 
+    pub fn draw_rotated_centered_string(
+        &mut self,
+        font: PdfFont,
+        size: f64,
+        cx: f64,
+        cy: f64,
+        angle_rad: f64,
+        text: &str,
+    ) {
+        let font_tag = Self::font_tag(font);
+        let escaped = Self::escape_pdf_text(text);
+        let w = self.string_width(font, size, text);
+        let cos_a = angle_rad.cos();
+        let sin_a = angle_rad.sin();
+        let x = cx - (w * 0.5) * cos_a;
+        let y = cy - (w * 0.5) * sin_a;
+        self.stream.push_str(&format!(
+            "BT {} {:.2} Tf {:.4} {:.4} {:.4} {:.4} {:.2} {:.2} Tm ({}) Tj ET\n",
+            font_tag, size, cos_a, sin_a, -sin_a, cos_a, x, y, escaped
+        ));
+    }
+
     pub fn draw_spaced_string(
         &mut self,
         font: PdfFont,
