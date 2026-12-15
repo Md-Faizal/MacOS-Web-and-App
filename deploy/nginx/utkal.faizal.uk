@@ -13,7 +13,8 @@ server {
         try_files $uri $uri.html /index.html;
     }
 
-    location ~* \.(?:css|js|json)$ {
+    location ~* \.(?:css|js|json|png|jpg|jpeg|svg|webp)$ {
+        try_files $uri =404;
         expires 1h;
         add_header Cache-Control "public";
     }
