@@ -36,11 +36,33 @@ async function fetchPortalJson<T>(url: string, init?: RequestInit): Promise<ApiR
 }
 
 export const portalApi = {
-  getLedger: (token: string) =>
-    fetchPortalJson<LedgerResponse>(`/api/portal/ledger/${encodeURIComponent(token)}`),
+  getLedger: async (token: string): Promise<ApiResult<LedgerResponse>> => {
+    const res = await fetchPortalJson<any>(`/api/portal/ledger/${encodeURIComponent(token)}`);
+    const payload = res.data?.data ?? res.data;
+    return {
+      stale: res.stale,
+      data: {
+        ...payload,
+        bills: Array.isArray(payload?.bills) ? payload.bills : [],
+        payments: Array.isArray(payload?.payments) ? payload.payments : [],
+        orders: Array.isArray(payload?.orders) ? payload.orders : [],
+        bank_details: payload?.bank_details || payload?.bank,
+      } as LedgerResponse,
+    };
+  },
 
-  getCustomerItems: (token: string) =>
-    fetchPortalJson<CustomerItemsResponse>(`/api/portal/items/${encodeURIComponent(token)}`),
+  getCustomerItems: async (token: string): Promise<ApiResult<CustomerItemsResponse>> => {
+    const res = await fetchPortalJson<any>(`/api/portal/items/${encodeURIComponent(token)}`);
+    const payload = res.data?.data ?? res.data;
+    return {
+      stale: res.stale,
+      data: {
+        ...payload,
+        catalog: Array.isArray(payload?.catalog) ? payload.catalog : [],
+        recent_items: Array.isArray(payload?.items) ? payload.items : payload?.recent_items || [],
+      } as CustomerItemsResponse,
+    };
+  },
 
   submitOrder: (payload: {
     token: string;

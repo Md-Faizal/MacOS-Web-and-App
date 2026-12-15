@@ -7,6 +7,8 @@ export interface CustomerInfo {
   gstin?: string;
   ledger_token: string;
   opening_balance?: number;
+  current_due?: number;
+  balance?: number;
   credit_limit?: number | null;
   vip_tier?: string;
 }
