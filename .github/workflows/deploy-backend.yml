@@ -12,6 +12,9 @@ on:
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - 'customer-portal/**'
+      - 'services/portal-gateway/**'
+      - 'scripts/**'
       - 'shared/**'
       - 'tools/**'
       - 'Dockerfile'
@@ -97,12 +100,29 @@ jobs:
           APP_URL: https://mac.faizal.uk
         run: npm run build
 
+      - name: 🏗️ Build Unified Customer Portal (uca.faizal.uk)
+        if: ${{ !inputs.skip_npm_install }}
+        run: |
+          npm --prefix customer-portal ci
+          npm --prefix customer-portal run build
+
+      - name: 🦀 Build Rust Portal Gateway (Static musl)
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl --manifest-path services/portal-gateway/Cargo.toml
+          mkdir -p bin
+          cp services/portal-gateway/target/x86_64-unknown-linux-musl/release/portal-gateway bin/portal-gateway
+          chmod +x bin/portal-gateway
+
       - name: 📤 Upload Build Artifacts
         if: ${{ !inputs.skip_npm_install }}
         uses: actions/upload-artifact@v4
         with:
           name: macos-frontend-dist
-          path: dist/
+          path: |
+            dist/
+            customer-portal/dist/
+            bin/portal-gateway
           retention-days: 1
 
   deploy-production:
@@ -130,7 +150,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: macos-frontend-dist
-          path: dist/
+          path: .
 
       - name: 🔍 Check Secrets Configuration
         env:

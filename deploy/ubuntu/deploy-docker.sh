@@ -119,7 +119,8 @@ mkdir -p database/backups database-litefs CloudStorage Wallpapers backend/upload
     storage/wallpapers/builtin storage/wallpapers/marketplace storage/wallpapers/custom storage/temp_uploads storage/android-updates/archive tools
 chmod -R 777 database storage logs backend/uploads CloudStorage Wallpapers 2>/dev/null || true
 chmod 666 database/*.db* 2>/dev/null || true
-chmod -R 755 tools 2>/dev/null || true
+chmod -R 755 tools scripts bin 2>/dev/null || true
+sed -i 's/\r$//' scripts/start-container.sh 2>/dev/null || true
 
 # DB Safety Check: If LiteFS is configured, ensure the FUSE mount is active before starting containers
 DB_PATH_VAL=""
@@ -174,7 +175,7 @@ fi
 # Routine deploys update frontend/backend/dist via host volume mounts with zero build time.
 # If macos-server:latest already exists, reuse it immediately for zero-downtime swaps.
 BUILD_HASH_FILE=".docker_build_hash"
-CURRENT_HASH=$(sha256sum package.json package-lock.json tools/python/requirements.txt services/portal-gateway/Cargo.toml customer-portal/package.json 2>/dev/null | sha256sum | awk '{print $1}')
+CURRENT_HASH=$(sha256sum package.json package-lock.json tools/python/requirements.txt 2>/dev/null | sha256sum | awk '{print $1}')
 PREV_HASH=$(cat "$BUILD_HASH_FILE" 2>/dev/null || echo "")
 IMAGE_EXISTS=$(docker image inspect macos-server:latest >/dev/null 2>&1 && echo "yes" || echo "no")
 
