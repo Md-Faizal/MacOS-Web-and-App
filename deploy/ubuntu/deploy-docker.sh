@@ -186,13 +186,10 @@ if [ "$1" = "--rebuild" ] || [ "$2" = "--rebuild" ] || [ "$FORCE_BUILD" = "true"
 elif [ "$IMAGE_EXISTS" != "yes" ]; then
     echo "🔨 macos-server:latest image not found on host. Initial build required..."
     NEEDS_BUILD=true
-elif [ "$CURRENT_HASH" != "$PREV_HASH" ]; then
-    echo "📦 Dependencies or portal manifest changed. Rebuilding macos-server:latest..."
-    NEEDS_BUILD=true
 else
-    # Image exists on host and dependencies match.
-    # Frontend, backend, dist, and tools are volume mounted into the container from host.
+    # Never auto-compile on the 954MB cloud VM; frontend/backend/bin/portal are volume-mounted.
     echo "⚡ Existing macos-server:latest image detected. Reusing image with latest volume-mounted code..."
+    echo "$CURRENT_HASH" > "$BUILD_HASH_FILE"
     NEEDS_BUILD=false
 fi
 

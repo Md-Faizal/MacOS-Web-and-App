@@ -1,33 +1,25 @@
 'use strict';
 
 const crypto = require('crypto');
-let Razorpay = null;
-try {
-  Razorpay = require('razorpay');
-} catch (err) {
-  console.warn('[Billing/Razorpay] razorpay SDK not installed; checkout endpoint disabled:', err.message);
-}
 
 /**
  * Razorpay Standard Web Checkout Controller
- * Handles order creation (POST /orders) and HMAC-SHA256 payment signature verification.
+ * Calls Razorpay Orders API using Node's built-in fetch (zero external SDK/build dependency)
+ * and verifies HMAC-SHA256 payment signatures.
  */
 function createRazorpayController(db, { broadcastSSE } = {}) {
-  function getClient() {
-    if (!Razorpay) return null;
+  function getCredentials() {
     const keyId = process.env.RAZORPAY_KEY_ID || '';
     const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
-    if (!keyId || !keySecret) {
-      return null;
-    }
-    return new Razorpay({ key_id: keyId, key_secret: keySecret });
+    if (!keyId || !keySecret) return null;
+    return { keyId, keySecret };
   }
 
   return {
     createOrder: async (req, res) => {
       try {
-        const client = getClient();
-        if (!client) {
+        const creds = getCredentials();
+        if (!creds) {
           return res.status(401).json({
             success: false,
             error: 'Razorpay credentials are not configured on the server',
@@ -43,37 +35,54 @@ function createRazorpayController(db, { broadcastSSE } = {}) {
         }
 
         const currency = String(req.body?.currency || 'INR').toUpperCase();
-        const rawReceipt = String(req.body?.receipt || `uca_${Date.now()}`);
-        const receipt = rawReceipt.slice(0, 40);
+        const receipt = String(req.body?.receipt || `uca_${Date.now()}`).slice(0, 40);
         const notes = req.body?.notes && typeof req.body.notes === 'object' ? req.body.notes : {};
 
-        const order = await client.orders.create({
-          amount: amountPaise,
-          currency,
-          receipt,
-          notes,
+        const authHeader =
+          'Basic ' + Buffer.from(`${creds.keyId}:${creds.keySecret}`).toString('base64');
+
+        const rpRes = await fetch('https://api.razorpay.com/v1/orders', {
+          method: 'POST',
+          headers: {
+            Authorization: authHeader,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            amount: amountPaise,
+            currency,
+            receipt,
+            notes,
+          }),
         });
 
+        const rpBody = await rpRes.json().catch(() => ({}));
+        if (!rpRes.ok) {
+          const statusCode = rpRes.status === 401 ? 401 : 500;
+          const message = rpBody?.error?.description || 'Failed to create Razorpay order';
+          console.error('[Billing/Razorpay] createOrder error:', message);
+          return res.status(statusCode).json({ success: false, error: message });
+        }
+
         return res.json({
-          order_id: order.id,
-          amount: order.amount,
-          currency: order.currency,
-          receipt: order.receipt,
-          key_id: process.env.RAZORPAY_KEY_ID,
+          order_id: rpBody.id,
+          amount: rpBody.amount,
+          currency: rpBody.currency,
+          receipt: rpBody.receipt,
+          key_id: creds.keyId,
         });
       } catch (err) {
-        const statusCode = err?.statusCode === 401 ? 401 : 500;
-        const message =
-          err?.error?.description || err?.message || 'Failed to create Razorpay order';
-        console.error('[Billing/Razorpay] createOrder error:', message);
-        return res.status(statusCode).json({ success: false, error: message });
+        console.error('[Billing/Razorpay] createOrder error:', err.message);
+        return res.status(500).json({
+          success: false,
+          error: err?.message || 'Failed to create Razorpay order',
+        });
       }
     },
 
     verifyPayment: (req, res) => {
       try {
-        const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
-        if (!keySecret) {
+        const creds = getCredentials();
+        if (!creds) {
           return res.status(401).json({
             success: false,
             error: 'Razorpay key secret is not configured on the server',
@@ -97,7 +106,7 @@ function createRazorpayController(db, { broadcastSSE } = {}) {
         }
 
         const expected = crypto
-          .createHmac('sha256', keySecret)
+          .createHmac('sha256', creds.keySecret)
           .update(`${razorpay_order_id}|${razorpay_payment_id}`)
           .digest('hex');
 
@@ -115,7 +124,6 @@ function createRazorpayController(db, { broadcastSSE } = {}) {
           });
         }
 
-        // Signature verified — settle payment link if present in DB
         if (db && link_code) {
           try {
             const existing = db
