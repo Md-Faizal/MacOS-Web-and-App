@@ -363,7 +363,7 @@ async fn post_razorpay_verify_payment(
 fn build_router(state: AppState) -> Router {
     let index_html = state.config.static_dir.join("index.html");
     let serve_spa = ServeDir::new(&state.config.static_dir)
-        .not_found_service(ServeFile::new(index_html));
+        .fallback(ServeFile::new(index_html));
 
     let api_routes = Router::new()
         .route("/ledger/:token", get(get_ledger))
