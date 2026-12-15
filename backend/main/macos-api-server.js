@@ -111,6 +111,7 @@ const allowedOrigins = [
   'https://erp.faizal.uk',
   'https://mac.faizal.uk',
   'https://uca.faizal.uk',
+  'https://utkal.faizal.uk',
 ];
 
 app.use(cors({
@@ -401,7 +402,9 @@ const defaultProductionOrigins = new Set([
   'https://erp.faizal.uk',
   'http://erp.faizal.uk',
   'https://uca.faizal.uk',
-  'http://uca.faizal.uk'
+  'http://uca.faizal.uk',
+  'https://utkal.faizal.uk',
+  'http://utkal.faizal.uk'
 ]);
 
 function normalizeOrigin(origin) {

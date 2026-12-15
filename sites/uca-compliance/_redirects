@@ -1,0 +1,9 @@
+/public/product/* /index.html 200
+/public/batch/* /index.html 200
+/product/* /index.html 200
+/batch/* /index.html 200
+/privacy /privacy.html 200
+/terms /terms.html 200
+/refund-policy /refund-policy.html 200
+/shipping-policy /shipping-policy.html 200
+/contact /contact.html 200

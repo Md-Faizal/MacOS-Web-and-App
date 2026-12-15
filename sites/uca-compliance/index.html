@@ -3,77 +3,65 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Utkal Chemical Aushadhalaya — Est. 1952</title>
-  <style>
-    :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569; --border: #e2e8f0; --accent: #059669; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
-    .wrap { max-width: 920px; margin: 0 auto; padding: 32px 20px; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 24px; border-bottom: 1px solid var(--border); }
-    .brand h1 { margin: 0; font-size: 1.35rem; }
-    .brand p { margin: 2px 0 0; font-size: 0.85rem; color: var(--muted); }
-    nav a { margin-left: 16px; font-size: 0.85rem; color: var(--muted); text-decoration: none; }
-    nav a:hover { color: var(--text); }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-top: 24px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 16px; }
-    .item { border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; justify-content: space-between; align-items: center; }
-    .price { font-weight: 600; font-variant-numeric: tabular-nums; }
-    footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 0.82rem; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
-    footer a { color: var(--muted); margin-right: 14px; text-decoration: none; }
-    footer a:hover { text-decoration: underline; }
-  </style>
+  <title>Utkal Chemical Aushadhalaya — Official Product Catalog &amp; Verification (Est. 1952)</title>
+  <meta name="description" content="Official catalog and batch QR verification portal for Utkal Chemical Aushadhalaya (Est. 1952). GMP certified Ayurvedic formulations with INR pricing." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="wrap">
-    <header>
-      <div class="brand">
-        <h1>Utkal Chemical Aushadhalaya</h1>
-        <p>Founded by Late Kaviraj Krishna Chandra Tripathy Sharma · Since 1952</p>
+    <header class="header">
+      <div class="brand" id="brandHomeBtn">
+        <svg width="38" height="38" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="UCA Logo">
+          <defs>
+            <linearGradient id="ucaBg" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0F172A"/>
+              <stop offset="100%" stop-color="#1E293B"/>
+            </linearGradient>
+            <linearGradient id="ucaLeaf" x1="12" y1="10" x2="28" y2="30" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#34D399"/>
+              <stop offset="100%" stop-color="#059669"/>
+            </linearGradient>
+          </defs>
+          <rect x="1" y="1" width="38" height="38" rx="12" fill="url(#ucaBg)"/>
+          <path d="M27.5 11.5C20.5 11.5 14.5 15.2 13 21.8C12.3 24.9 13.4 27.6 15.2 29C17.1 26.2 19.6 23.2 23.2 20.6C20.4 23.8 18.6 26.8 17.5 29.3C20.8 29.8 24.4 28.4 26.6 25.1C28.8 21.8 28.6 16.5 27.5 11.5Z" fill="url(#ucaLeaf)"/>
+          <circle cx="13.5" cy="13.5" r="2.2" fill="#A7F3D0" fill-opacity="0.9"/>
+        </svg>
+        <div>
+          <div class="brand-title">Utkal Chemical Aushadhalaya</div>
+          <div class="brand-sub">Est. 1952 · GMP Certified AYUSH Manufacturer</div>
+        </div>
       </div>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/contact.html">Contact</a>
-        <a href="/privacy.html">Privacy</a>
-        <a href="/terms.html">Terms</a>
-        <a href="/refund-policy.html">Refunds</a>
-        <a href="/shipping-policy.html">Shipping</a>
-      </nav>
+
+      <div class="search-wrap">
+        <span class="search-icon">🔍</span>
+        <input id="catalogSearchInput" class="search-input" type="search" placeholder="Search 120+ Ayurvedic products, HSN, category..." autocomplete="off" />
+        <kbd class="search-kbd">⌘K</kbd>
+      </div>
     </header>
 
-    <section class="card">
-      <h2 style="margin-top:0;">About Our Business</h2>
-      <p>Utkal Chemical Aushadhalaya is an established Indian manufacturer and wholesale supplier of Ayurvedic formulations, antiseptics, syrups, and topical healthcare products serving licensed pharmacies and distributors across Odisha and India.</p>
-    </section>
-
-    <section class="card">
-      <h2 style="margin-top:0;">Product Catalog (INR)</h2>
-      <div class="grid">
-        <div class="item"><div><strong>Utkal Antiseptic Solution</strong><br><small style="color:var(--muted)">500 ml Pack</small></div><span class="price">₹420.00</span></div>
-        <div class="item"><div><strong>DermaCare Herbal Lotion</strong><br><small style="color:var(--muted)">200 ml Pack</small></div><span class="price">₹320.00</span></div>
-        <div class="item"><div><strong>PainRelief Balm Concentrate</strong><br><small style="color:var(--muted)">100 g Pack</small></div><span class="price">₹250.00</span></div>
-        <div class="item"><div><strong>CoughEase Herbal Syrup</strong><br><small style="color:var(--muted)">100 ml Pack</small></div><span class="price">₹179.00</span></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2 style="margin-top:0;">Registered Offices &amp; Contact</h2>
-      <div class="grid">
-        <div><strong>Office &amp; Factory</strong><br>Binoba Marg, Aska – 761110, Dist. Ganjam, Odisha, India</div>
-        <div><strong>City Office</strong><br>Basera Complex, Dumduma, Bhubaneswar – 751019, Dist. Khurda, Odisha, India</div>
-        <div><strong>Phone &amp; Email</strong><br>06822-273304 / +91 94393 33304<br>Utkal_chem@yahoo.co.in</div>
-      </div>
-    </section>
+    <main id="mainView"></main>
 
     <footer>
-      <span>&copy; 2026 Utkal Chemical Aushadhalaya. All rights reserved.</span>
+      <span>&copy; 2026 Utkal Chemical Aushadhalaya · Aska (Ganjam) &amp; Bhubaneswar, Odisha</span>
       <div>
         <a href="/privacy.html">Privacy Policy</a>
         <a href="/terms.html">Terms &amp; Conditions</a>
-        <a href="/refund-policy.html">Refund &amp; Cancellation Policy</a>
-        <a href="/shipping-policy.html">Shipping &amp; Delivery Policy</a>
+        <a href="/refund-policy.html">Refund &amp; Cancellation</a>
+        <a href="/shipping-policy.html">Shipping Policy</a>
         <a href="/contact.html">Contact Us</a>
       </div>
     </footer>
   </div>
+
+  <nav class="dock" aria-label="Site Navigation">
+    <button type="button" class="active" data-nav="catalog">Products</button>
+    <button type="button" data-nav="about">About &amp; Contact</button>
+    <button type="button" id="themeToggleBtn">🖥️ System</button>
+  </nav>
+
+  <script type="module" src="/app.js"></script>
 </body>
 </html>
