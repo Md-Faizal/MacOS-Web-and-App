@@ -687,9 +687,17 @@ class OrdersView {
     this.isInvoiceDropdownOpen = false;
   }
 
-  startPolling(interval = 5000) {
+  startPolling(interval = 30000) {
     this.stopPolling();
     this.pollingInterval = setInterval(() => this.syncWithServer(), interval);
+
+    if (typeof window !== 'undefined' && window.CoreDataBus && !this._dataBusUnsub) {
+      this._dataBusUnsub = window.CoreDataBus.subscribeDomain('orders:', () => {
+        if (this.billingApp?.currentViewInstance === this) {
+          this.syncWithServer();
+        }
+      });
+    }
   }
 
   stopPolling() {
@@ -697,36 +705,57 @@ class OrdersView {
       clearInterval(this.pollingInterval);
       this.pollingInterval = null;
     }
-  }
-
-  async syncWithServer(isManual = false) {
-    try {
-      // Guard: Don't sync if this is not the active visible view in the registry
-      if (this.billingApp.currentViewInstance !== this) {
-        this.stopPolling();
-        return;
-      }
-
-      // Don't sync if user is currently in a complex edit session (Stage 1 form open)
-      if (this.currentOrderData && this.currentStage === 'stage1' && !isManual) {
-        return;
-      }
-
-      const res = await fetch('/api/billing/orders');
-      if (!res.ok) return;
-
-      const data = await res.json();
-      const newOrders = Array.isArray(data) ? data : (data.data || []);
-
-      this.syncOrders(newOrders, isManual);
-    } catch (e) {
-      log.warn('Sync failed:', e);
+    if (this._dataBusUnsub) {
+      this._dataBusUnsub();
+      this._dataBusUnsub = null;
     }
   }
 
+  async syncWithServer(isManual = false) {
+    if (this._syncInFlight && !isManual) {
+      return this._syncInFlight;
+    }
+
+    const run = async () => {
+      try {
+        // Guard: Don't sync if this is not the active visible view in the registry
+        if (this.billingApp.currentViewInstance !== this) {
+          this.stopPolling();
+          return;
+        }
+
+        // Skip background polling while tab is hidden
+        if (typeof document !== 'undefined' && document.hidden && !isManual) {
+          return;
+        }
+
+        // Don't sync if user is currently editing an order stage
+        if (this.currentOrderData && ['stage1', 'stage2', 'stage3'].includes(this.currentStage) && !isManual) {
+          return;
+        }
+
+        const res = await fetch('/api/billing/orders');
+        if (!res.ok) return;
+
+        const data = await res.json();
+        const newOrders = Array.isArray(data) ? data : (data.data || []);
+
+        this.syncOrders(newOrders, isManual);
+      } catch (e) {
+        log.warn('Sync failed:', e);
+      } finally {
+        this._syncInFlight = null;
+      }
+    };
+
+    this._syncInFlight = run();
+    return this._syncInFlight;
+  }
+
   syncOrders(newOrders, isImmediate = false) {
-    // Guard: Ensure we have DOM elements to update
-    if (!document.getElementById('ordersMainTitle')) return;
+    // Guard: Ensure we have mounted DOM elements to update
+    const titleEl = document.getElementById('ordersMainTitle');
+    if (!titleEl || !titleEl.isConnected) return;
 
     // 1. Detect changes using a quick snapshot
     const oldSnapshot = JSON.stringify(this.orders.map(o => ({ id: o.id, s: o.status, st: o.current_stage, u: o.updated_at })));
@@ -746,16 +775,9 @@ class OrdersView {
     // 3. Update orders data
     this.orders = newOrders;
 
-    // 4. Update UI
+    // 4. Update UI once (rerenderOrderCards delegates to showCustomerOrders/showAllCustomersView with skipRefresh=true)
     this.updateStats();
-    if (this.selectedCustomerId) {
-      this.showCustomerOrders(this.selectedCustomerId, null, true);
-    } else {
-      this.showAllCustomersView(true);
-    }
     this.renderCustomersList();
-
-    // Always rerender order cards
     this.rerenderOrderCards();
 
     // 5. Apply animations
@@ -1337,20 +1359,17 @@ class OrdersView {
       // Update stats
       this.updateStats();
 
-      // Re-render the current view
+      // Re-render the current view once (already loaded fresh orders above)
       if (this.selectedCustomerId) {
-        // If a customer is selected, refresh that customer's view
         const customer = this.customers.find(c => String(c.id) === String(this.selectedCustomerId));
         if (customer) {
           await this.showCustomerOrders(this.selectedCustomerId, customer.name, true);
         }
       } else {
-        // Otherwise, refresh the all customers view
         this.renderCustomersList();
         await this.showAllCustomersView(true);
       }
 
-      this.rerenderOrderCards();
       log.debug('✓ Orders data refreshed');
     } catch (error) {
       log.error('Error refreshing orders:', error);
@@ -1604,6 +1623,16 @@ class OrdersView {
       return;
     }
 
+    const resolvedName = customerName
+      || this.customers?.find(c => String(c.id) === String(customerId))?.name
+      || 'Customer Orders';
+
+    if (skipRefresh && Array.isArray(this.orders)) {
+      const customerOrders = this.orders.filter(o => String(o.customer_id) === String(customerId));
+      this.renderCustomerOrdersList(customerId, resolvedName, customerOrders);
+      return;
+    }
+
     // Fetch all orders from the database and filter client-side
     try {
       const res = await fetch('/api/billing/orders');
@@ -1616,20 +1645,25 @@ class OrdersView {
       // Update this.orders with fresh data from database
       this.orders = allOrders;
 
+      // Re-check active view after async fetch
+      if (this.billingApp && this.billingApp.currentView && this.billingApp.currentView !== 'orders') {
+        return;
+      }
+
       // Filter orders for this customer
       const customerOrders = allOrders.filter(o => String(o.customer_id) === String(customerId));
 
       log.debug('Fetched orders:', { total: allOrders.length, forCustomer: customerOrders.length, customerId, customerOrders });
 
       // Render with fetched orders
-      this.renderCustomerOrdersList(customerId, customerName, customerOrders);
+      this.renderCustomerOrdersList(customerId, resolvedName, customerOrders);
     } catch (error) {
       log.error('Error fetching customer orders:', error);
       // Fallback to in-memory orders only if network fetch failed
       if (error && error.message === 'Failed to fetch orders') {
         try {
           const customerOrders = this.orders.filter(o => String(o.customer_id) === String(customerId));
-          this.renderCustomerOrdersList(customerId, customerName, customerOrders);
+          this.renderCustomerOrdersList(customerId, resolvedName, customerOrders);
         } catch (renderError) {
           log.error('Error in fallback customer orders render:', renderError);
         }
@@ -1649,20 +1683,20 @@ class OrdersView {
       return;
     }
 
-    // Ensure the main content structure exists - restore if stage view replaced it
+    // Ensure the main content structure exists and is mounted in DOM
     let mainContent = this.viewContainer?.querySelector('#mainContent') || document.getElementById('mainContent');
-      if (!mainContent) {
-        if (this.viewContainer) {
+      if (!mainContent || !mainContent.isConnected) {
+        if (this.viewContainer && this.viewContainer.isConnected) {
           this.render();
           mainContent = this.viewContainer?.querySelector('#mainContent') || document.getElementById('mainContent');
         }
-        if (!mainContent) {
-          log.warn('[OrdersView] Cannot render customer orders list: mainContent element not found in DOM');
+        if (!mainContent || !mainContent.isConnected) {
+          log.warn('[OrdersView] Cannot render customer orders list: mainContent element not mounted in DOM');
           return;
         }
       }
 
-      if (!document.getElementById('ordersMainTitle')) {
+      if (!mainContent.querySelector('#ordersMainTitle')) {
         // Structure was replaced, recreate it
         mainContent.innerHTML = `
         <!-- Header Section -->
@@ -1724,11 +1758,12 @@ class OrdersView {
       const completedOrders = customerOrders.filter(o => o.status === 'complete').length;
 
       // Update header
-      document.getElementById('ordersMainTitle').textContent = customerName;
-      document.getElementById('ordersMainMetrics').textContent = `Total Orders: ${totalOrders} | Pending: ${pendingOrders} | Completed: ${completedOrders} | Items: ${totalItems}`;
-      const titleEl = document.getElementById('ordersMainTitle');
-      if (titleEl) titleEl.textContent = customerName;
-      const metricsEl = document.getElementById('ordersMainMetrics');
+      const resolvedTitle = customerName
+        || this.customers?.find(c => String(c.id) === String(customerId))?.name
+        || 'Customer Orders';
+      const titleEl = mainContent.querySelector('#ordersMainTitle') || document.getElementById('ordersMainTitle');
+      if (titleEl) titleEl.textContent = resolvedTitle;
+      const metricsEl = mainContent.querySelector('#ordersMainMetrics') || document.getElementById('ordersMainMetrics');
       if (metricsEl) metricsEl.textContent = `Total Orders: ${totalOrders} | Pending: ${pendingOrders} | Completed: ${completedOrders} | Items: ${totalItems}`;
 
       // Setup state before rendering
@@ -3642,10 +3677,10 @@ class OrdersView {
       });
 
       document.getElementById('exitStageBtn')?.addEventListener('click', async () => {
-        await this.saveCurrentStageState(true);
+        const saved = await this.saveCurrentStageState(true);
+        if (!saved) return;
         this.selectedCustomerId = this.currentOrderData.customer_id;
-        this.refreshOrdersData();
-        this.rerenderOrderCards();
+        await this.refreshOrdersData();
       });
 
       document.getElementById('completeStage2Btn')?.addEventListener('click', async () => {
@@ -4431,33 +4466,43 @@ class OrdersView {
       });
 
       document.getElementById('exitStageBtn')?.addEventListener('click', async () => {
-        await this.saveCurrentStageState(true);
+        const saved = await this.saveCurrentStageState(true);
+        if (!saved) return;
         this.selectedCustomerId = this.currentOrderData?.customer_id;
         this.clearOrderDraft();
-        this.refreshOrdersData();
-        this.rerenderOrderCards();
+        await this.refreshOrdersData();
       });
 
       document.getElementById('completeStage3Btn')?.addEventListener('click', async () => {
-        const saved = await this.saveCurrentStageState(true, null, true);
-        if (!saved) return;
+        try {
+          this.collectCurrentStageData(true);
+        } catch (err) {
+          this.showNotification(err.message, 'error');
+          return;
+        }
 
         if (this.showConfirm('Complete Order?', 'Mark this order as delivered and complete?')) {
           const customerId = this.currentOrderData.customer_id;
-          const customer = this.customers.find(c => c.id === customerId);
+          const customer = this.customers.find(c => String(c.id) === String(customerId));
           const customerName = customer?.name || this.currentOrderData.customer_name || 'Unknown';
 
+          const prevStage = this.currentOrderData.current_stage;
+          const prevStatus = this.currentOrderData.status;
           this.currentOrderData.current_stage = 'stage3';
           this.currentOrderData.status = 'complete';
-          await this.saveOrder();
-          this.clearOrderDraft();
-          this.showNotification('✓ Order completed!', 'success');
 
-          this.loadOrders().then(() => {
-            this.showCustomerOrders(this.selectedCustomerId || customerId, customerName);
+          try {
+            await this.saveOrder(true);
+            this.clearOrderDraft();
+            this.showNotification('✓ Order completed!', 'success');
+            this.showCustomerOrders(this.selectedCustomerId || customerId, customerName, true);
             this.currentOrderData = null;
             this.currentOrderId = null;
-          });
+          } catch (err) {
+            this.currentOrderData.current_stage = prevStage;
+            this.currentOrderData.status = prevStatus;
+            this.showNotification(err.message || 'Failed to complete order', 'error');
+          }
         }
       });
 
@@ -4518,36 +4563,36 @@ class OrdersView {
         return;
       }
 
-      try {
-        if (!isNewOrder && !isNaN(numericId)) {
-          const res = await fetch(`/api/billing/orders/${numericId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: payloadString
-          });
-          if (res.ok) {
-            const body = await res.json();
-            if (body) {
-              this.currentOrderData = { ...this.currentOrderData, ...body };
-              this.lastSavedPayload = payloadString;
-            }
-          }
-        } else {
-          const res = await fetch('/api/billing/orders', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: payloadString
-          });
-          if (res.ok) {
-            const body = await res.json();
-            if (body && body.id) {
-              this.currentOrderData = { ...this.currentOrderData, ...body, id: String(body.id) };
-              this.lastSavedPayload = JSON.stringify({ ...payload, id: String(body.id) });
-            }
-          }
+      if (!isNewOrder && !isNaN(numericId)) {
+        const res = await fetch(`/api/billing/orders/${numericId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: payloadString
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.error || errBody.message || `Failed to update order (${res.status})`);
         }
-      } catch (error) {
-        log.error('Error saving:', error);
+        const body = await res.json();
+        if (body) {
+          this.currentOrderData = { ...this.currentOrderData, ...body };
+          this.lastSavedPayload = payloadString;
+        }
+      } else {
+        const res = await fetch('/api/billing/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payloadString
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.error || errBody.message || `Failed to create order (${res.status})`);
+        }
+        const body = await res.json();
+        if (body && body.id) {
+          this.currentOrderData = { ...this.currentOrderData, ...body, id: String(body.id) };
+          this.lastSavedPayload = JSON.stringify({ ...payload, id: String(body.id) });
+        }
       }
 
       if (this.currentOrderData && this.currentOrderData.id) {
@@ -4555,21 +4600,19 @@ class OrdersView {
         if (idx >= 0) {
           this.orders[idx] = this.currentOrderData;
         } else {
-          this.orders.push(this.currentOrderData);
+          this.orders.unshift(this.currentOrderData);
         }
       }
 
-      // Reload orders from server to ensure state is synchronized
-      await this.loadOrders();
-
-      // Update customer card status in sidebar (always do this for real-time updates)
+      // Update customer card status in sidebar and stats without redundant full-list refetches
+      this.updateStats();
       if (this.currentOrderData && this.currentOrderData.customer_id) {
         this.updateCustomerCardStatus(this.currentOrderData.customer_id);
       }
 
-      // Refresh the display immediately with animations
+      // Refresh the display immediately from updated in-memory orders
       if (!skipRefresh) {
-        await this.syncWithServer(true); // isManual=true force update
+        this.rerenderOrderCards();
         this.selectedOrderIds = new Set();
         this.updateMultiSelectUI();
       }

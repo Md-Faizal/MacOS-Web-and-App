@@ -42,7 +42,9 @@ class CoreDataBusBackend {
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
+    if ((req.httpVersionMajor || 1) < 2) {
+      res.setHeader('Connection', 'keep-alive');
+    }
     res.setHeader('X-Accel-Buffering', 'no'); // Disable buffering on Nginx/proxies
     res.flushHeaders?.();
 

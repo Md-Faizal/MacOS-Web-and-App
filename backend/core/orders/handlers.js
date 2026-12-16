@@ -695,31 +695,38 @@ module.exports = function (db) {
       params.push(parseInt(limit) || 100, parseInt(offset) || 0);
 
       try {
-        console.log('📋 GET /api/orders - Query:', { sql, params: params.slice(0, -2) });
-
         const stmt = db.prepare(sql);
         const rows = stmt.all(...params);
 
-        console.log('📋 GET /api/orders - Results:', { totalRows: rows.length, rows });
-
-        // Parse JSON fields and fetch items with variant/batch details
-        const orders = rows.map(row => {
-          const itemsStmt = db.prepare(`
+        // Batch-fetch items for all orders in a single query instead of N+1 queries
+        const itemsByOrderId = new Map();
+        if (rows.length > 0) {
+          const orderIds = rows.map(r => r.id);
+          const placeholders = orderIds.map(() => '?').join(', ');
+          const allItems = db.prepare(`
             SELECT oi.*, p.name as product_name, v.pack_size_value, v.pack_size_type, b.batch_no, b.mrp, b.exp_date
             FROM order_items oi
             LEFT JOIN products p ON oi.product_id = p.id
             LEFT JOIN variants v ON oi.variant_id = v.id
             LEFT JOIN batches b ON oi.batch_id = b.id
-            WHERE oi.order_id = ?
-          `);
-          const items = itemsStmt.all(row.id);
+            WHERE oi.order_id IN (${placeholders})
+          `).all(...orderIds);
 
-          return {
-            ...row,
-            checklist_items: typeof row.checklist_items === 'string' ? JSON.parse(row.checklist_items || '{}') : row.checklist_items,
-            items: items
-          };
-        });
+          for (const item of allItems) {
+            let list = itemsByOrderId.get(item.order_id);
+            if (!list) {
+              list = [];
+              itemsByOrderId.set(item.order_id, list);
+            }
+            list.push(item);
+          }
+        }
+
+        const orders = rows.map(row => ({
+          ...row,
+          checklist_items: typeof row.checklist_items === 'string' ? JSON.parse(row.checklist_items || '{}') : row.checklist_items,
+          items: itemsByOrderId.get(row.id) || []
+        }));
 
         res.json({ data: orders });
       } catch (err) {
