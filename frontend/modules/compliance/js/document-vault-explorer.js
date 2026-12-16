@@ -897,7 +897,7 @@ export class DocumentVaultExplorer {
       gstin: '21AAAAU1234C1Z5',
       gmp_ref: 'GMP-OD-AYU-2024-08',
       address: 'Industrial Estate, Rasulgarh, Bhubaneswar, Odisha - 751010',
-      email: 'compliance@utkalchemical.com',
+      email: 'utkalchemicalasuhadhalaya@gmail.com',
       phone: '+91 (0674) 2580123',
       proprietor_name: 'MD  FAIZAL',
       proprietor_title: 'Proprietor',

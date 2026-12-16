@@ -931,7 +931,7 @@ module.exports = function (db) {
           'company_gstin': '21AIDPF4446J1ZL',
           'company_pan': 'AIDPF4446J',
           'company_phone': '8480476598',
-          'company_email': 'compliance@utkalchemical.com',
+          'company_email': 'utkalchemicalasuhadhalaya@gmail.com',
           'company_ayush_license': 'OR-02/AYUR',
           'company_gmp_ref': 'GMP-OD-AYU-2024-08',
           'company_address_factory': 'Binaba Marg, Aska, Ganjam, Odisha - 761110',

@@ -473,7 +473,7 @@ export class ComplianceApp extends AppWindow {
               </div>
               <div>
                 <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">Compliance Email</div>
-                <div id="cfgDispEmail" style="color: #334155; font-size: 12px; margin-top: 2px;">compliance@utkalchemical.com</div>
+                <div id="cfgDispEmail" style="color: #334155; font-size: 12px; margin-top: 2px;">utkalchemicalasuhadhalaya@gmail.com</div>
               </div>
               <div>
                 <div style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;">Proprietor & Signatory</div>

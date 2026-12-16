@@ -361,7 +361,7 @@ export class BillingSettingsComponent {
 
                         <div class="billing-field-group" style="grid-column: span 2;">
                             <label class="billing-label" for="settingCompanyEmail">Official Compliance / Billing Email</label>
-                            <input type="email" id="settingCompanyEmail" class="billing-input" value="${this.escapeHtml(this.settings.company_email || 'compliance@utkalchemical.com')}" placeholder="e.g. compliance@utkalchemical.com" />
+                            <input type="email" id="settingCompanyEmail" class="billing-input" value="${this.escapeHtml(this.settings.company_email || 'utkalchemicalasuhadhalaya@gmail.com')}" placeholder="e.g. utkalchemicalasuhadhalaya@gmail.com" />
                         </div>
                     </div>
                 </div>
