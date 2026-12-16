@@ -2,7 +2,7 @@
 import { catalogQrFailureMessage, diagnoseCatalogQr } from '../../../shared/catalog-qr.mjs';
 import { openQrScanner } from '../../../shared/qr-scanner.js';
 
-import { findBestOrderMatchForInvoice } from '../../../shared/order-invoice-matcher.mjs';
+import { findBestOrderMatchForInvoice, findBestOrderMatchesForInvoice } from '../../../shared/order-invoice-matcher.mjs';
 
 const log = (typeof window !== 'undefined' && window.MacOSLogger) ? window.MacOSLogger.createScope('Billing:NewBill') : { debug: () => { }, info: () => { }, warn: console.warn.bind(console), error: console.error.bind(console) };
 
@@ -97,8 +97,15 @@ class BillEditor {
     this.selectedIndex = -1; // Index for dropdown keyboard navigation
     this.isDropdownOpen = false; // Track dropdown state
     this.cachedProducts = []; // Local cache for instant Rust WASM fuzzy product search
-    this.selectedOrderForBill = null;
+    this.selectedOrdersForBill = [];
     this.orderForBillCandidates = [];
+  }
+
+  get selectedOrderForBill() {
+    return this.selectedOrdersForBill[0] || null;
+  }
+  set selectedOrderForBill(val) {
+    this.selectedOrdersForBill = val ? (Array.isArray(val) ? val : [val]) : [];
   }
 
   // Proxy properties to billingApp for convenience
@@ -1663,22 +1670,30 @@ class BillEditor {
       return `<span style="padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 600; background: ${bg}; color: ${color}; text-transform: uppercase;">${s}</span>`;
     };
 
+    const importedIds = new Set((this.selectedOrdersForBill || []).map(o => String(o.id)));
     const modalHtml = `
       <div id="customerOrdersModal" class="variant-modal-overlay">
-        <div class="variant-modal" style="max-width: 650px; width: 95%;">
+        <div class="variant-modal" style="max-width: 680px; width: 95%;">
           <div class="variant-modal-header">
             <h3>📦 Order History: ${customerName}</h3>
             <button class="variant-modal-close" id="orders-close-btn">×</button>
           </div>
           <div class="variant-modal-body" style="max-height: 500px; overflow-y: auto; padding: 20px; background: #f8fafc;">
-            <p style="font-size: 13px; color: #666; margin-bottom: 20px;">Detailed list of all past and pending orders for this customer.</p>
+            <p style="font-size: 13px; color: #666; margin-bottom: 14px;">Select one or more pending orders to import together into this bill, or view details.</p>
             <div class="orders-selection-list">
-              ${sortedOrders.map(order => `
-                <div class="order-selection-item" style="padding: 18px; margin-bottom: 16px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+              ${sortedOrders.map(order => {
+                const isAlreadyImported = importedIds.has(String(order.id));
+                const isCompleted = String(order.status || '').toLowerCase() === 'completed';
+                return `
+                <div class="order-selection-item" style="padding: 16px; margin-bottom: 14px; background: #fff; border: 1px solid ${isAlreadyImported ? '#3b82f6' : '#e2e8f0'}; border-radius: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+                  <div style="padding-top: 3px;">
+                    <input type="checkbox" class="order-multi-import-checkbox" data-id="${order.id}" ${isCompleted || isAlreadyImported ? 'disabled' : ''} ${isAlreadyImported ? 'checked' : ''} style="width: 17px; height: 17px; cursor: ${isCompleted || isAlreadyImported ? 'not-allowed' : 'pointer'};" title="${isAlreadyImported ? 'Already imported into this bill' : (isCompleted ? 'Completed order' : 'Select order for multi-import')}">
+                  </div>
                   <div class="order-selection-info" style="flex: 1;">
-                    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px;">
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
                       <span style="font-weight: 700; font-size: 15px; color: #1f2937;">#${order.order_number || order.id}</span>
                       ${getStatusBadge(order.status)}
+                      ${isAlreadyImported ? '<span style="padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 700; background: #dbeafe; color: #1d4ed8;">✓ IN CURRENT BILL</span>' : ''}
                     </div>
                     <div style="font-size: 11px; color: #6b7280; font-weight: 600; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
                       📅 ${new Date(order.order_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} | 🏷️ ${getStageLabel(order.current_stage)}
@@ -1694,11 +1709,13 @@ class BillEditor {
                     ${order.status === 'pending' || order.status === 'stage1' || order.status === 'stage2' ? `<span style="font-size: 10px; color: #059669; font-weight: 700; text-align: center;">PENDING</span>` : ''}
                   </div>
                 </div>
-              `).join('')}
+              `;
+              }).join('')}
             </div>
           </div>
-          <div class="variant-modal-footer">
+          <div class="variant-modal-footer" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
             <button class="variant-modal-btn cancel" id="orders-cancel-btn" style="padding: 10px 20px;">Close</button>
+            <button class="btn" id="import-selected-orders-btn" style="background: #059669; color: white; padding: 10px 18px; border-radius: 6px; font-weight: 700; border: none; cursor: pointer; display: none;">✓ Import Selected Orders</button>
           </div>
         </div>
       </div>
@@ -1717,6 +1734,30 @@ class BillEditor {
 
     document.getElementById('orders-close-btn').onclick = closeModal;
     document.getElementById('orders-cancel-btn').onclick = closeModal;
+
+    const multiImportBtn = document.getElementById('import-selected-orders-btn');
+    const checkboxes = Array.from(document.querySelectorAll('.order-multi-import-checkbox:not(:disabled)'));
+    const updateMultiImportBtn = () => {
+      const selected = checkboxes.filter(cb => cb.checked);
+      if (!multiImportBtn) return;
+      if (selected.length > 0) {
+        multiImportBtn.style.display = 'inline-block';
+        multiImportBtn.textContent = `✓ Import ${selected.length} Selected Order${selected.length > 1 ? 's' : ''}`;
+      } else {
+        multiImportBtn.style.display = 'none';
+      }
+    };
+    checkboxes.forEach(cb => cb.addEventListener('change', updateMultiImportBtn));
+    if (multiImportBtn) {
+      multiImportBtn.onclick = () => {
+        const selectedIds = new Set(checkboxes.filter(cb => cb.checked).map(cb => String(cb.dataset.id)));
+        const selectedOrders = sortedOrders.filter(o => selectedIds.has(String(o.id)));
+        if (selectedOrders.length > 0) {
+          closeModal();
+          this.importOrderIntoBill(selectedOrders);
+        }
+      };
+    }
 
     // View Details buttons
     document.querySelectorAll('.view-details-btn').forEach(btn => {
@@ -2021,13 +2062,48 @@ class BillEditor {
     });
   }
 
-  async importOrderIntoBill(order) {
-    // Check if current bill has products
-    if (this.currentBillProducts.length > 0) {
-      if (!confirm('This will replace the current items in your bill. Continue?')) {
-        return;
-      }
-    }
+  promptImportOrderMode(ordersCount = 1) {
+    return new Promise((resolve) => {
+      document.getElementById('importOrderModeModal')?.remove();
+      const overlay = document.createElement('div');
+      overlay.id = 'importOrderModeModal';
+      overlay.className = 'variant-modal-overlay';
+      overlay.innerHTML = `
+        <div class="variant-modal" style="max-width:440px;">
+          <div class="variant-modal-header">
+            <h3>Import ${ordersCount > 1 ? `${ordersCount} Orders` : 'Order'} into Bill</h3>
+            <button type="button" class="variant-modal-close" data-mode="cancel" aria-label="Close">×</button>
+          </div>
+          <div class="variant-modal-body">
+            <p style="font-size:13px; color:#e2e8f0; margin:0 0 12px;">
+              This bill already has <strong>${this.currentBillProducts.length}</strong> item(s)${this.selectedOrdersForBill.length ? ` from ${this.selectedOrdersForBill.length} order(s)` : ''}.
+              Would you like to add these items alongside the existing ones, or replace them?
+            </p>
+          </div>
+          <div class="variant-modal-footer" style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+            <button type="button" class="variant-modal-btn cancel" data-mode="cancel">Cancel</button>
+            <button type="button" class="variant-modal-btn" data-mode="replace" style="background:#dc2626; color:#fff; border:none; padding:8px 14px; border-radius:6px; cursor:pointer; font-weight:600;">Replace Items</button>
+            <button type="button" class="variant-modal-btn confirm" data-mode="append" style="background:#059669; color:#fff; border:none; padding:8px 14px; border-radius:6px; cursor:pointer; font-weight:600;">+ Append to Bill</button>
+          </div>
+        </div>
+      `;
+      this.viewContainer.appendChild(overlay);
+      const finish = (mode) => {
+        overlay.remove();
+        resolve(mode);
+      };
+      overlay.querySelectorAll('[data-mode]').forEach(btn => {
+        btn.addEventListener('click', () => finish(btn.getAttribute('data-mode') || 'cancel'));
+      });
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) finish('cancel');
+      });
+    });
+  }
+
+  async importOrderIntoBill(orderOrOrders) {
+    const rawOrders = (Array.isArray(orderOrOrders) ? orderOrOrders : [orderOrOrders]).filter(Boolean);
+    if (rawOrders.length === 0) return;
 
     const customerName = document.getElementById('customerName')?.value.trim();
     if (!customerName) {
@@ -2035,7 +2111,41 @@ class BillEditor {
       return;
     }
 
-    log.debug(`📦 Importing ${order.items?.length || 0} items from order #${order.order_number || order.id}`);
+    let importMode = 'replace';
+    if (this.currentBillProducts.length > 0) {
+      importMode = await this.promptImportOrderMode(rawOrders.length);
+      if (importMode === 'cancel') return;
+    }
+
+    const existingImportedIds = importMode === 'append'
+      ? new Set((this.selectedOrdersForBill || []).map(o => String(o.id)))
+      : new Set();
+
+    const ordersToImport = [];
+    const skippedDuplicates = [];
+    for (const candidate of rawOrders) {
+      if (existingImportedIds.has(String(candidate.id))) {
+        skippedDuplicates.push(candidate.order_number || `#${candidate.id}`);
+        continue;
+      }
+      if (importMode === 'append' && this.selectedOrdersForBill.length > 0) {
+        const expectedCust = String(this.selectedOrdersForBill[0].customer_id || '');
+        if (expectedCust && String(candidate.customer_id || '') !== expectedCust) {
+          this.showNotification(`Order #${candidate.order_number || candidate.id} belongs to a different customer and was skipped.`, 'warning');
+          continue;
+        }
+      }
+      existingImportedIds.add(String(candidate.id));
+      ordersToImport.push(candidate);
+    }
+
+    if (skippedDuplicates.length > 0) {
+      this.showNotification(`Skipped already-imported order(s): ${skippedDuplicates.join(', ')}`, 'info');
+    }
+    if (ordersToImport.length === 0) return;
+
+    const totalItemsCount = ordersToImport.reduce((s, o) => s + (o.items?.length || 0), 0);
+    log.debug(`📦 Importing ${totalItemsCount} items from ${ordersToImport.length} order(s) (${importMode})`);
 
     // Show loading state if many items
     const loadingOverlay = document.createElement('div');
@@ -2044,113 +2154,99 @@ class BillEditor {
     document.body.appendChild(loadingOverlay);
 
     try {
-      // Clear current products
-      this.currentBillProducts = [];
+      if (importMode === 'replace') {
+        this.currentBillProducts = [];
+        this.selectedOrdersForBill = [];
+      }
 
-      // Map order items to bill items and fetch preferences for each
-      if (order.items && Array.isArray(order.items)) {
-        for (const item of order.items) {
-          // Use robust received quantity calculation (snake_case)
-          const rec = (item.received_quantity !== undefined && item.received_quantity !== null) ? item.received_quantity : (item.received_qty !== undefined ? item.received_qty : 0);
+      for (const order of ordersToImport) {
+        if (order.items && Array.isArray(order.items)) {
+          for (const item of order.items) {
+            const rec = (item.received_quantity !== undefined && item.received_quantity !== null) ? item.received_quantity : (item.received_qty !== undefined ? item.received_qty : 0);
 
-          // Bug 1 Fix: Skip unreceived products
-          if (rec < 1) {
-            log.debug(`🚫 Skipping unreceived product: ${item.product_name || 'Unknown'}`);
-            continue;
-          }
-
-          // Bug 2 Fix: Use actual received quantity
-          const qty = rec;
-
-          // Fetch preference for this customer and product
-          let preference = null;
-          try {
-            const pName = (item.product_name || '').trim();
-            const url = `/api/billing/preference/${encodeURIComponent(customerName)}/${encodeURIComponent(pName)}`;
-            log.debug(`🔍 Checking preference for: ${pName} at ${url}`);
-
-            const prefRes = await fetch(url);
-            if (prefRes.ok) {
-              const prefData = await prefRes.json();
-              log.debug(`📦 Preference result for ${pName}:`, prefData);
-              preference = prefData.data;
-            } else {
-              log.warn(`⚠️ Preference API failed for ${pName}: ${prefRes.status}`);
+            if (rec < 1) {
+              log.debug(`🚫 Skipping unreceived product: ${item.product_name || 'Unknown'}`);
+              continue;
             }
-          } catch (prefErr) {
-            log.warn(`Could not load preference for ${item.product_name}:`, prefErr);
-          }
 
-          // If preference is missing (null or empty data), show modal to ask user
-          // Ensure we don't pop up for empty objects if API returns one
-          const hasPref = preference && Object.keys(preference).length > 0;
+            const qty = rec;
 
-          if (!hasPref) {
-            log.debug(`❓ No preference found for ${item.product_name}, opening fallback modal...`);
-            // Hide loading overlay while modal is open
-            if (loadingOverlay) loadingOverlay.style.display = 'none';
-
-            preference = await this.showMissingPreferenceModal(item.product_name, customerName, item);
-
-            // Show loading overlay again
-            if (loadingOverlay) loadingOverlay.style.display = 'flex';
-
-            // If still no preference (modal cancelled), use defaults
-            if (!preference) {
-              preference = { disc1: 0, disc2: 0, tax: 0, scheme: '', gst_reverse: false };
+            let preference = null;
+            try {
+              const pName = (item.product_name || '').trim();
+              const url = `/api/billing/preference/${encodeURIComponent(customerName)}/${encodeURIComponent(pName)}`;
+              const prefRes = await fetch(url);
+              if (prefRes.ok) {
+                const prefData = await prefRes.json();
+                preference = prefData.data;
+              }
+            } catch (prefErr) {
+              log.warn(`Could not load preference for ${item.product_name}:`, prefErr);
             }
-          }
 
-          const pName = (item.product_name || '').trim();
-
-          // Fetch full product info from API for metadata consistency (isGold, variants, etc)
-          let productInfo = null;
-          try {
-            const prodRes = await fetch(`/api/products?search=${encodeURIComponent(pName)}`);
-            if (prodRes.ok) {
-              const prodData = await prodRes.json();
-              const products = this.normalizeProducts(prodData);
-              if (Array.isArray(products)) {
-                productInfo = products.find(p => p.name.toLowerCase() === pName.toLowerCase());
+            const hasPref = preference && Object.keys(preference).length > 0;
+            if (!hasPref) {
+              if (loadingOverlay) loadingOverlay.style.display = 'none';
+              preference = await this.showMissingPreferenceModal(item.product_name, customerName, item);
+              if (loadingOverlay) loadingOverlay.style.display = 'flex';
+              if (!preference) {
+                preference = { disc1: 0, disc2: 0, tax: 0, scheme: '', gst_reverse: false };
               }
             }
-          } catch (err) {
-            log.warn(`Could not fetch metadata for ${pName}:`, err);
+
+            const pName = (item.product_name || '').trim();
+            let productInfo = null;
+            try {
+              const prodRes = await fetch(`/api/products?search=${encodeURIComponent(pName)}`);
+              if (prodRes.ok) {
+                const prodData = await prodRes.json();
+                const products = this.normalizeProducts(prodData);
+                if (Array.isArray(products)) {
+                  productInfo = products.find(p => p.name.toLowerCase() === pName.toLowerCase());
+                }
+              }
+            } catch (err) {
+              log.warn(`Could not fetch metadata for ${pName}:`, err);
+            }
+
+            const itemData = {
+              name: productInfo ? productInfo.name : item.product_name,
+              product_id: productInfo ? productInfo.id : (item.product_id || null),
+              variant_id: item.variant_id || (productInfo ? productInfo.variant_id : null),
+              batch_id: item.batch_id || (productInfo ? productInfo.batch_id : null),
+              pack_value: item.pack_size_value || (productInfo ? productInfo.pack_size_value : ''),
+              pack_type: item.pack_size_type || (productInfo ? productInfo.pack_size_type : ''),
+              batch: item.batch_no || '',
+              mrp: item.mrp || (productInfo ? productInfo.mrp : 0),
+              qty: qty,
+              disc1: preference.disc1,
+              disc2: preference.disc2,
+              scheme: preference.scheme,
+              tax: preference.tax,
+              gst_reverse: preference.gst_reverse,
+              isGold: productInfo ? (productInfo.is_gold || productInfo.isGold || false) : (item.is_gold || item.isGold || false)
+            };
+
+            this.addProductToBill(itemData, true);
           }
-
-          const itemData = {
-            name: productInfo ? productInfo.name : item.product_name,
-            product_id: productInfo ? productInfo.id : (item.product_id || null),
-            variant_id: item.variant_id || (productInfo ? productInfo.variant_id : null),
-            batch_id: item.batch_id || (productInfo ? productInfo.batch_id : null),
-            pack_value: item.pack_size_value || (productInfo ? productInfo.pack_size_value : ''),
-            pack_type: item.pack_size_type || (productInfo ? productInfo.pack_size_type : ''),
-            batch: item.batch_no || '',
-            mrp: item.mrp || (productInfo ? productInfo.mrp : 0),
-            qty: qty,
-            disc1: preference.disc1,
-            disc2: preference.disc2,
-            scheme: preference.scheme,
-            tax: preference.tax,
-            gst_reverse: preference.gst_reverse,
-            isGold: productInfo ? (productInfo.is_gold || productInfo.isGold || false) : (item.is_gold || item.isGold || false)
-          };
-
-          // Use the unified addProductToBill method with suppression
-          this.addProductToBill(itemData, true);
         }
       }
 
-      // Refresh UI once after all items added
       this.renderProductList();
       this.updateBillSummary();
 
-      // Automatically link the imported order to this bill
-      this.selectedOrderForBill = order;
+      // Merge imported orders into selectedOrdersForBill (removing any auto-matched placeholder)
+      const manualBase = (this.selectedOrdersForBill || []).filter(o => !o.auto_matched);
+      const mergedMap = new Map(manualBase.map(o => [String(o.id), o]));
+      ordersToImport.forEach(o => mergedMap.set(String(o.id), { ...o, auto_matched: false }));
+      this.selectedOrdersForBill = Array.from(mergedMap.values());
       this._orderUnlinkedByUser = false;
       this.renderInvoiceOrderSummary();
 
-      // Scroll to product list
+      this.showNotification(
+        `✓ Imported ${ordersToImport.length} order${ordersToImport.length > 1 ? 's' : ''} (${this.selectedOrdersForBill.length} total linked to bill).`,
+        'success'
+      );
       document.querySelector('.bill-items-table')?.scrollIntoView({ behavior: 'smooth' });
 
     } catch (err) {
@@ -3538,11 +3634,11 @@ class BillEditor {
       const invoiceNumber = this.getBillInvoiceNumber();
       if (!customer?.id || !invoiceNumber) return;
       const orders = await this.loadOrdersForBill(customer.id);
-      const linkedOrder = orders.find(order =>
+      const linkedOrders = orders.filter(order =>
         String(order.bill_reference || '').trim().toLowerCase() === invoiceNumber.trim().toLowerCase()
       );
-      if (!linkedOrder) return;
-      this.selectedOrderForBill = linkedOrder;
+      if (!linkedOrders.length) return;
+      this.selectedOrdersForBill = linkedOrders;
       this.renderInvoiceOrderSummary();
     }
 
@@ -3583,12 +3679,13 @@ class BillEditor {
         return;
       }
 
-      // If an order was manually selected/linked and not auto-matched, keep it unless customer changed
-      if (this.selectedOrderForBill && !this.selectedOrderForBill.auto_matched) {
-        if (String(this.selectedOrderForBill.customer_id) === String(customer.id)) {
+      // If orders were manually selected/linked and not auto-matched, keep them unless customer changed
+      const hasManualSelection = (this.selectedOrdersForBill || []).some(o => !o.auto_matched);
+      if (hasManualSelection) {
+        if (String(this.selectedOrdersForBill[0].customer_id) === String(customer.id)) {
           return;
         }
-        this.selectedOrderForBill = null;
+        this.selectedOrdersForBill = [];
       }
 
       try {
@@ -3596,48 +3693,45 @@ class BillEditor {
         this.orderForBillCandidates = orders;
         const invoiceNumber = this.getBillInvoiceNumber();
 
-        // 1. Check if an order already explicitly references this invoice
-        let linkedOrder = null;
+        // 1. Check if orders already explicitly reference this invoice
+        let linkedOrders = [];
         if (invoiceNumber) {
-          linkedOrder = orders.find(order =>
-            String(order.bill_reference || '').trim().toLowerCase() === invoiceNumber.trim().toLowerCase()
-          );
-          if (linkedOrder) {
-            linkedOrder.auto_matched = false;
-          }
+          linkedOrders = orders
+            .filter(order => String(order.bill_reference || '').trim().toLowerCase() === invoiceNumber.trim().toLowerCase())
+            .map(o => ({ ...o, auto_matched: false }));
         }
 
-        // 2. Background Auto-Matching (reusing order-invoice-matcher.mjs from Stage 3)
-        if (!linkedOrder && !this._orderUnlinkedByUser) {
+        // 2. Background Auto-Matching (supports single & consolidated multi-order matches)
+        if (linkedOrders.length === 0 && !this._orderUnlinkedByUser) {
           const invoiceCandidate = this.getInvoiceMatchCandidate(customer.id, invoiceNumber);
-          const matchResult = findBestOrderMatchForInvoice(invoiceCandidate, orders);
+          const matchResult = findBestOrderMatchesForInvoice(invoiceCandidate, orders);
 
-          if (matchResult?.order) {
-            log.info(`[NewBill] Background pre-linked matching order #${matchResult.order.order_number || matchResult.order.id} (Score: ${matchResult.score})`);
-            linkedOrder = {
-              ...matchResult.order,
+          if (matchResult?.orders?.length) {
+            const names = matchResult.orders.map(o => `#${o.order_number || o.id}`).join(' + ');
+            log.info(`[NewBill] Background pre-linked matching order(s) ${names} (Score: ${matchResult.score})`);
+            linkedOrders = matchResult.orders.map(o => ({
+              ...o,
               auto_matched: true,
               auto_match_details: matchResult
-            };
+            }));
           } else if (this.currentBillProducts.length === 0 && orders.length > 0) {
-            // If bill has no items yet, check if there is an unlinked active order
             const unlinkedOrders = orders.filter(o => !o.bill_reference && o.status !== 'cancelled' && o.status !== 'completed');
             if (unlinkedOrders.length === 1) {
               const singleOrder = unlinkedOrders[0];
               log.info(`[NewBill] Background pre-linked single pending order #${singleOrder.order_number || singleOrder.id}`);
-              linkedOrder = {
+              linkedOrders = [{
                 ...singleOrder,
                 auto_matched: true,
                 auto_match_details: { score: 50, reasons: ['Only unlinked order for customer'] }
-              };
+              }];
             }
           }
         }
 
-        if (linkedOrder) {
-          this.selectedOrderForBill = linkedOrder;
-        } else if (this.selectedOrderForBill?.auto_matched) {
-          this.selectedOrderForBill = null;
+        if (linkedOrders.length > 0) {
+          this.selectedOrdersForBill = linkedOrders;
+        } else if (this.selectedOrdersForBill.some(o => o.auto_matched)) {
+          this.selectedOrdersForBill = [];
         }
 
         this.renderInvoiceOrderSummary();
@@ -3650,45 +3744,75 @@ class BillEditor {
       const summary = document.getElementById('linkedInvoiceOrderSummary');
       const button = document.getElementById('linkInvoiceOrderBtn');
       if (!summary) return;
-      const order = this.selectedOrderForBill;
-      if (!order) {
+      const orders = this.selectedOrdersForBill || [];
+      if (orders.length === 0) {
         summary.replaceChildren();
         summary.style.display = 'none';
         if (button) button.textContent = 'Link Order';
         return;
       }
 
-      const orderNo = this.escapeHtml(order.order_number || `Order ${order.id}`);
-      const orderDate = this.escapeHtml(String(order.order_date || '').slice(0, 10));
-      const lrNo = this.escapeHtml(order.lr_no || '—');
-      const lrDate = this.escapeHtml(String(order.lr_date || '').slice(0, 10) || '—');
-      const transport = this.escapeHtml(order.transport || '—');
-      const cases = Number.isInteger(Number(order.cases)) ? Number(order.cases) : '—';
-
+      const firstAuto = orders.find(o => o.auto_matched);
       let autoBadgeHtml = '';
-      if (order.auto_matched) {
-        const reasonText = order.auto_match_details?.reasons?.length ? ` (${order.auto_match_details.reasons[0]})` : '';
+      if (firstAuto) {
+        const reasonText = firstAuto.auto_match_details?.reasons?.length ? ` (${this.escapeHtml(firstAuto.auto_match_details.reasons[0])})` : '';
         autoBadgeHtml = `<div style="margin-bottom:6px;"><span style="display:inline-flex; align-items:center; gap:3px; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size:10px; font-weight:700; padding:2px 8px; border-radius:12px; letter-spacing:0.4px;">⚡ AUTO-MATCHED${reasonText}</span></div>`;
       }
 
+      const totalCases = orders.reduce((sum, o) => sum + (Number.isInteger(Number(o.cases)) ? Number(o.cases) : 0), 0);
+      const ordersHtml = orders.map(order => {
+        const orderNo = this.escapeHtml(order.order_number || `Order ${order.id}`);
+        const orderDate = this.escapeHtml(String(order.order_date || '').slice(0, 10));
+        const lrNo = this.escapeHtml(order.lr_no || '—');
+        const lrDate = this.escapeHtml(String(order.lr_date || '').slice(0, 10) || '—');
+        const transport = this.escapeHtml(order.transport || '—');
+        const cases = Number.isInteger(Number(order.cases)) ? Number(order.cases) : '—';
+        return `
+          <div style="padding:4px 0; ${orders.length > 1 ? 'border-bottom:1px dashed #cbd5e1;' : ''}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <span><strong>${orderNo}</strong>${orderDate ? ` · ${orderDate}` : ''}</span>
+              <button type="button" class="unlink-single-order-btn" data-order-id="${this.escapeHtml(order.id)}" style="padding:2px 6px; border:1px solid #cbd5e1; border-radius:3px; background:#fff; cursor:pointer; font-size:10px; color:#dc2626; font-weight:600;">✕ Unlink</button>
+            </div>
+            <div style="margin-top:2px; color:#475569; font-size:11px;">LR: ${lrNo} · ${lrDate} · ${transport} · Cases: ${cases}</div>
+          </div>
+        `;
+      }).join('');
+
       summary.innerHTML = `
-      ${autoBadgeHtml}
-      <div><strong>Linked order:</strong> ${orderNo}${orderDate ? ` · ${orderDate}` : ''}</div>
-      <div style="margin-top:4px; color:#475569;">LR: ${lrNo} · ${lrDate} · ${transport} · Cases: ${cases}</div>
-      <button type="button" id="unlinkInvoiceOrderBtn" style="margin-top:6px; padding:3px 8px; border:1px solid #cbd5e1; border-radius:3px; background:#fff; cursor:pointer; font-size:10px; color:#dc2626; font-weight:600;">✕ Unlink</button>
-    `;
+        ${autoBadgeHtml}
+        <div style="margin-bottom:4px;"><strong>Linked order${orders.length > 1 ? `s (${orders.length}, ${totalCases} total cases)` : ''}:</strong></div>
+        ${ordersHtml}
+        ${orders.length > 1 ? `<button type="button" id="unlinkAllInvoiceOrdersBtn" style="margin-top:6px; padding:3px 8px; border:1px solid #fecaca; border-radius:3px; background:#fef2f2; cursor:pointer; font-size:10px; color:#dc2626; font-weight:600;">✕ Unlink All</button>` : ''}
+      `;
       summary.style.display = 'block';
-      if (button) button.textContent = 'Change Order';
-      summary.querySelector('#unlinkInvoiceOrderBtn')?.addEventListener('click', () => this.unlinkOrderFromBill());
+      if (button) button.textContent = orders.length > 1 ? 'Add / Change Order' : 'Link Another Order';
+      summary.querySelectorAll('.unlink-single-order-btn').forEach(btn => {
+        btn.addEventListener('click', () => this.unlinkOrderFromBill(btn.getAttribute('data-order-id')));
+      });
+      summary.querySelector('#unlinkAllInvoiceOrdersBtn')?.addEventListener('click', () => this.unlinkOrderFromBill(null));
     }
 
-  async updateOrderInvoiceReference(order, invoiceNumber) {
+  async updateOrderInvoiceReference(order, invoiceNumber, allowShared = false) {
       const response = await fetch(`/api/billing/orders/${encodeURIComponent(order.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bill_reference: invoiceNumber || '' })
+        body: JSON.stringify({
+          bill_reference: invoiceNumber || '',
+          allow_shared_invoice: allowShared === true
+        })
       });
       const result = await response.json().catch(() => ({}));
+      if (response.status === 409 && result.code === 'INVOICE_ALREADY_LINKED' && !allowShared && invoiceNumber) {
+        const existingList = (result.linked_orders || [])
+          .map(o => `#${o.order_number || o.id}`)
+          .join(', ');
+        const confirmed = confirm(
+          `Invoice ${invoiceNumber} is already linked to ${existingList || 'another order'}.\n\nLink Order #${order.order_number || order.id} to ${invoiceNumber} as well?`
+        );
+        if (confirmed) {
+          return this.updateOrderInvoiceReference(order, invoiceNumber, true);
+        }
+      }
       if (!response.ok) {
         throw new Error(result.error || `Unable to update order link (${response.status}).`);
       }
@@ -3775,48 +3899,55 @@ class BillEditor {
       });
     }
 
-  async saveInvoiceOrderLink(order) {
+  async saveInvoiceOrderLink(order, { append = true } = {}) {
       this._orderUnlinkedByUser = false;
       const invoiceNumber = this.getBillInvoiceNumber();
-      const previousOrder = this.selectedOrderForBill;
+      const currentOrders = (this.selectedOrdersForBill || []).filter(o => !o.auto_matched);
+      if (currentOrders.some(o => String(o.id) === String(order.id))) {
+        this.renderInvoiceOrderSummary();
+        return;
+      }
+      const allowShared = currentOrders.length > 0;
+      let savedOrder = order;
       if (invoiceNumber) {
-        const switchingLinkedOrder = previousOrder
-          && String(previousOrder.id) !== String(order.id)
-          && String(previousOrder.bill_reference || '').trim().toLowerCase() === invoiceNumber.trim().toLowerCase();
-        if (switchingLinkedOrder) {
-          await this.updateOrderInvoiceReference(previousOrder, '');
-        }
-        let savedOrder;
-        try {
-          savedOrder = await this.updateOrderInvoiceReference(order, invoiceNumber);
-        } catch (error) {
-          if (switchingLinkedOrder) {
-            try {
-              await this.updateOrderInvoiceReference(previousOrder, invoiceNumber);
-            } catch (restoreError) {
-              log.error('Unable to restore the previous invoice-order link:', restoreError);
-              throw new Error(`${error.message} The previous order link could not be restored: ${restoreError.message}`);
-            }
-          }
-          throw error;
-        }
-        this.selectedOrderForBill = { ...order, ...savedOrder };
+        const result = await this.updateOrderInvoiceReference(order, invoiceNumber, allowShared);
+        savedOrder = { ...order, ...result, auto_matched: false };
       } else {
-        this.selectedOrderForBill = order;
+        savedOrder = { ...order, auto_matched: false };
+      }
+      if (append) {
+        this.selectedOrdersForBill = [...currentOrders, savedOrder];
+      } else {
+        this.selectedOrdersForBill = [savedOrder];
       }
       this.renderInvoiceOrderSummary();
     }
 
-  async unlinkOrderFromBill() {
-      const order = this.selectedOrderForBill;
-      if (!order) return;
+  async unlinkOrderFromBill(orderId = null) {
+      const orders = this.selectedOrdersForBill || [];
+      if (orders.length === 0) return;
       try {
         const invoiceNumber = this.getBillInvoiceNumber();
-        if (invoiceNumber) await this.updateOrderInvoiceReference(order, '');
-        this.selectedOrderForBill = null;
-        this._orderUnlinkedByUser = true;
+        const toUnlink = orderId
+          ? orders.filter(o => String(o.id) === String(orderId))
+          : orders;
+        if (invoiceNumber) {
+          for (const ord of toUnlink) {
+            if (String(ord.bill_reference || '').trim().toLowerCase() === invoiceNumber.trim().toLowerCase()) {
+              await this.updateOrderInvoiceReference(ord, '', true);
+            }
+          }
+        }
+        if (orderId) {
+          this.selectedOrdersForBill = orders.filter(o => String(o.id) !== String(orderId));
+        } else {
+          this.selectedOrdersForBill = [];
+        }
+        if (this.selectedOrdersForBill.length === 0) {
+          this._orderUnlinkedByUser = true;
+        }
         this.renderInvoiceOrderSummary();
-        this.showNotification('Order unlinked from invoice.', 'success');
+        this.showNotification(orderId ? 'Order unlinked from invoice.' : 'All orders unlinked from invoice.', 'success');
       } catch (error) {
         log.error('Unable to unlink order from invoice:', error);
         this.showNotification(error.message || 'Unable to unlink order from invoice.', 'error');
@@ -3892,24 +4023,27 @@ class BillEditor {
         const orders = await this.loadOrdersForBill(customer.id);
         this.orderForBillCandidates = orders;
         const invoiceNumber = this.getBillInvoiceNumber();
-        const existingOrder = invoiceNumber
-          ? orders.find(order => String(order.bill_reference || '').trim().toLowerCase() === invoiceNumber.trim().toLowerCase())
-          : null;
-        if (existingOrder) {
-          this.selectedOrderForBill = existingOrder;
+        const existingOrders = invoiceNumber
+          ? orders.filter(order => String(order.bill_reference || '').trim().toLowerCase() === invoiceNumber.trim().toLowerCase())
+          : [];
+        if (existingOrders.length > 0) {
+          this.selectedOrdersForBill = existingOrders.map(o => ({ ...o, auto_matched: false }));
           this.renderInvoiceOrderSummary();
           if (!forcePicker) return;
         }
 
-        if (!forcePicker && !existingOrder) {
-          const match = findBestOrderMatchForInvoice(
+        if (!forcePicker && existingOrders.length === 0) {
+          const match = findBestOrderMatchesForInvoice(
             this.getInvoiceMatchCandidate(customer.id, invoiceNumber),
             orders
           );
-          if (match?.order) {
-            await this.saveInvoiceOrderLink(match.order);
+          if (match?.orders?.length) {
+            for (const matchedOrder of match.orders) {
+              await this.saveInvoiceOrderLink(matchedOrder, { append: true });
+            }
+            const names = match.orders.map(o => o.order_number || `#${o.id}`).join(', ');
             this.showNotification(
-              `Automatically linked ${match.order.order_number || 'order'} (match score ${match.score}).`,
+              `Automatically linked ${names} (match score ${match.score}).`,
               'success'
             );
             return;
@@ -4017,11 +4151,18 @@ class BillEditor {
               previous_due: 0
             });
 
-            if (this.selectedOrderForBill) {
+            if (this.selectedOrdersForBill?.length) {
               try {
                 const invoiceNumber = result.invoice_no || this.getBillInvoiceNumber();
                 if (!invoiceNumber) throw new Error('The updated invoice number is unavailable.');
-                await this.updateOrderInvoiceReference(this.selectedOrderForBill, invoiceNumber);
+                const allowShared = this.selectedOrdersForBill.length > 1;
+                const updated = [];
+                for (let idx = 0; idx < this.selectedOrdersForBill.length; idx++) {
+                  const ord = this.selectedOrdersForBill[idx];
+                  const savedOrd = await this.updateOrderInvoiceReference(ord, invoiceNumber, allowShared || idx > 0);
+                  updated.push({ ...ord, ...savedOrd, bill_reference: invoiceNumber });
+                }
+                this.selectedOrdersForBill = updated;
               } catch (error) {
                 log.error('Invoice updated but order link failed:', error);
                 this.showNotification(`Invoice updated, but the order link failed: ${error.message}`, 'error');
@@ -4116,12 +4257,18 @@ class BillEditor {
             const billReference = result.reference_no || result.invoice_no || 'N/A';
             const billId = result.id;
             this.showNotification(`✓ Bill Created: ${billReference}`, 'success');
-            if (this.selectedOrderForBill) {
+            if (this.selectedOrdersForBill?.length) {
               try {
                 const invoiceNumber = result.invoice_no || result.reference_no;
                 if (!invoiceNumber) throw new Error('The server did not return an invoice number.');
-                await this.updateOrderInvoiceReference(this.selectedOrderForBill, invoiceNumber);
-                this.selectedOrderForBill = { ...this.selectedOrderForBill, bill_reference: invoiceNumber };
+                const allowShared = this.selectedOrdersForBill.length > 1;
+                const updated = [];
+                for (let idx = 0; idx < this.selectedOrdersForBill.length; idx++) {
+                  const ord = this.selectedOrdersForBill[idx];
+                  const savedOrd = await this.updateOrderInvoiceReference(ord, invoiceNumber, allowShared || idx > 0);
+                  updated.push({ ...ord, ...savedOrd, bill_reference: invoiceNumber });
+                }
+                this.selectedOrdersForBill = updated;
               } catch (error) {
                 log.error('Invoice created but order link failed:', error);
                 this.showNotification(`Invoice ${billReference} was created, but the order link failed: ${error.message}. You can link it from the invoice editor.`, 'error');

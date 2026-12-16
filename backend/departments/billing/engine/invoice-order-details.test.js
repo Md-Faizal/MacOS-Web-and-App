@@ -26,15 +26,29 @@ test('loads dispatch data only from the matching customer order linked to the in
         (2, 'ORD-LINKED', 1, '2025-02-11', ' inv-25-1 ', 'LR-51', '2025-02-12', 'Sample Transport', 3, '2025-02-13')
     `);
 
-    assert.deepEqual(findLinkedOrderDetails(db, 1, 'INV-25-1'), {
-      order_no: 'ORD-LINKED',
-      order_date: '2025-02-11',
-      lr_no: 'LR-51',
-      lr_date: '2025-02-12',
-      transport: 'Sample Transport',
-      cases: 3
-    });
+    const single = findLinkedOrderDetails(db, 1, 'INV-25-1');
+    assert.equal(single.order_no, 'ORD-LINKED');
+    assert.equal(single.order_date, '2025-02-11');
+    assert.equal(single.lr_no, 'LR-51');
+    assert.equal(single.lr_date, '2025-02-12');
+    assert.equal(single.transport, 'Sample Transport');
+    assert.equal(single.cases, 3);
+    assert.equal(single.linked_orders.length, 1);
     assert.equal(findLinkedOrderDetails(db, 1, 'INV-NOT-LINKED'), null);
+
+    db.prepare(`
+      INSERT INTO orders
+        (id, order_number, customer_id, order_date, bill_reference, lr_no, lr_date, transport, cases, updated_at)
+      VALUES
+        (3, 'ORD-LINKED-2', 1, '2025-02-11', 'INV-25-1', 'LR-52', '2025-02-12', 'Sample Transport', 2, '2025-02-14')
+    `).run();
+
+    const combined = findLinkedOrderDetails(db, 1, 'INV-25-1');
+    assert.equal(combined.order_no, 'ORD-LINKED, ORD-LINKED-2');
+    assert.equal(combined.lr_no, 'LR-51, LR-52');
+    assert.equal(combined.transport, 'Sample Transport');
+    assert.equal(combined.cases, 5);
+    assert.equal(combined.linked_orders.length, 2);
   } finally {
     db.close();
   }

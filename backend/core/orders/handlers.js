@@ -507,6 +507,7 @@ module.exports = function (db) {
         checklist_items = '{}',
         delivery_date = null,
         bill_reference = '',
+        allow_shared_invoice = false,
         lr_no = '',
         lr_date = null,
         transport = '',
@@ -558,16 +559,23 @@ module.exports = function (db) {
             _retried: true
           });
         }
+        let sharedWithOrderIds = [];
         if (String(bill_reference || '').trim()) {
-          const linkedOrder = db.prepare(`
-            SELECT id FROM orders
+          const linkedOrders = db.prepare(`
+            SELECT id, order_number, order_date, delivery_date, total_amount
+            FROM orders
             WHERE customer_id = ?
               AND LOWER(TRIM(bill_reference)) = LOWER(TRIM(?))
-            LIMIT 1
-          `).get(customer_id, bill_reference);
-          if (linkedOrder) {
-            return res.status(409).json({ error: 'This invoice reference is already linked to another order.' });
+            ORDER BY order_date DESC, id DESC
+          `).all(customer_id, bill_reference);
+          if (linkedOrders.length > 0 && allow_shared_invoice !== true) {
+            return res.status(409).json({
+              error: 'This invoice reference is already linked to another order.',
+              code: 'INVOICE_ALREADY_LINKED',
+              linked_orders: linkedOrders
+            });
           }
+          sharedWithOrderIds = linkedOrders.map(o => o.id);
         }
 
         // Insert order with created_at and updated_at
@@ -648,7 +656,12 @@ module.exports = function (db) {
           resourceType: 'order',
           resourceId: orderId,
           resourceName: finalOrderNumber,
-          metadata: { total_amount: orderTotal, customer_id, items_count: items.length }
+          metadata: {
+            total_amount: orderTotal,
+            customer_id,
+            items_count: items.length,
+            ...(sharedWithOrderIds.length > 0 ? { shared_with_order_ids: sharedWithOrderIds } : {})
+          }
         });
 
         const fullOrder = getFullOrderById(orderId);
@@ -765,6 +778,7 @@ module.exports = function (db) {
         checklist_items,
         delivery_date,
         bill_reference,
+        allow_shared_invoice = false,
         lr_no,
         lr_date,
         transport,
@@ -781,17 +795,24 @@ module.exports = function (db) {
       if (existing.customer_id && !isCustomerAccessible(req, existing.customer_id)) {
         return res.status(403).json({ error: 'Access denied to this order' });
       }
+      let sharedWithOrderIds = [];
       if (bill_reference !== undefined && String(bill_reference || '').trim()) {
-        const linkedOrder = db.prepare(`
-          SELECT id FROM orders
+        const linkedOrders = db.prepare(`
+          SELECT id, order_number, order_date, delivery_date, total_amount
+          FROM orders
           WHERE customer_id = ?
             AND id != ?
             AND LOWER(TRIM(bill_reference)) = LOWER(TRIM(?))
-          LIMIT 1
-        `).get(existing.customer_id, id, bill_reference);
-        if (linkedOrder) {
-          return res.status(409).json({ error: 'This invoice reference is already linked to another order.' });
+          ORDER BY order_date DESC, id DESC
+        `).all(existing.customer_id, id, bill_reference);
+        if (linkedOrders.length > 0 && allow_shared_invoice !== true) {
+          return res.status(409).json({
+            error: 'This invoice reference is already linked to another order.',
+            code: 'INVOICE_ALREADY_LINKED',
+            linked_orders: linkedOrders
+          });
         }
+        sharedWithOrderIds = linkedOrders.map(o => o.id);
       }
 
       const updates = [];
@@ -935,7 +956,12 @@ module.exports = function (db) {
           resourceType: 'order',
           resourceId: id,
           resourceName: fullOrder?.order_number || null,
-          metadata: { current_stage: fullOrder?.current_stage, status: fullOrder?.status, total_amount: fullOrder?.total_amount }
+          metadata: {
+            current_stage: fullOrder?.current_stage,
+            status: fullOrder?.status,
+            total_amount: fullOrder?.total_amount,
+            ...(sharedWithOrderIds.length > 0 ? { shared_with_order_ids: sharedWithOrderIds } : {})
+          }
         });
 
         dataBus.broadcast('orders:order', 'updated', { id: Number(id) });

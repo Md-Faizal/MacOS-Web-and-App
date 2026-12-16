@@ -3980,7 +3980,7 @@ class OrdersView {
     }
 
     autoMatchOrderInvoice(orderData, invoices) {
-      return findBestInvoiceMatchForOrder(orderData, invoices, this.orders);
+      return findBestInvoiceMatchForOrder(orderData, invoices, this.orders, { allowSharedInvoices: true });
     }
 
     renderLinkedInvoiceSummary() {
@@ -4018,9 +4018,26 @@ class OrdersView {
       if (this.currentOrderData?.auto_matched) {
         const autoBadge = document.createElement('span');
         autoBadge.style.cssText = 'display:inline-flex; align-items:center; gap:3px; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size:10px; font-weight:700; padding:2px 8px; border-radius:12px; letter-spacing:0.4px;';
-        const reasonText = this.currentOrderData.auto_match_details?.reasons?.length ? ` (${this.currentOrderData.auto_match_details.reasons[0]})` : '';
+        const reasonText = this.currentOrderData.auto_match_details?.reasons?.length ? ` (${Utils.escapeHtml(this.currentOrderData.auto_match_details.reasons[0])})` : '';
         autoBadge.innerHTML = `⚡ AUTO-MATCHED${reasonText}`;
         infoContainer.appendChild(autoBadge);
+      }
+
+      const normalizedRef = String(this.currentOrderData?.bill_reference || '').trim().toLowerCase();
+      const sharedSiblings = normalizedRef
+        ? (this.orders || []).filter(o =>
+            o
+            && String(o.id) !== String(this.currentOrderData?.id)
+            && String(o.customer_id) === String(this.currentOrderData?.customer_id)
+            && String(o.bill_reference || '').trim().toLowerCase() === normalizedRef
+          )
+        : [];
+      if (sharedSiblings.length > 0) {
+        const sharedBadge = document.createElement('span');
+        sharedBadge.style.cssText = 'display:inline-flex; align-items:center; gap:3px; background:#fef3c7; color:#92400e; border:1px solid #fde68a; font-size:10px; font-weight:700; padding:2px 8px; border-radius:12px; letter-spacing:0.3px;';
+        const siblingNames = sharedSiblings.map(o => o.order_number || `#${o.id}`).join(', ');
+        sharedBadge.textContent = `🔗 Shared with ${siblingNames}`;
+        infoContainer.appendChild(sharedBadge);
       }
 
       const label = document.createElement('span');
@@ -4516,7 +4533,7 @@ class OrdersView {
       });
     }
 
-  async saveOrder(skipRefresh = false) {
+  async saveOrder(skipRefresh = false, allowSharedInvoice = false) {
       if (!this.currentOrderData) {
         log.error('No order data to save');
         this.showNotification('No order to save', 'error');
@@ -4536,6 +4553,7 @@ class OrdersView {
         checklist_items: this.currentOrderData.checklist_items,
         delivery_date: this.currentOrderData.delivery_date,
         bill_reference: this.currentOrderData.bill_reference,
+        allow_shared_invoice: allowSharedInvoice === true,
         lr_no: this.currentOrderData.lr_no || '',
         lr_date: this.currentOrderData.lr_date || null,
         transport: this.currentOrderData.transport || '',
@@ -4554,7 +4572,7 @@ class OrdersView {
       const isNewOrder = rawId.startsWith('ORD-') || rawId === '';
       const numericId = parseInt(rawId);
 
-      if (!isNewOrder && !isNaN(numericId) && this.lastSavedPayload === payloadString) {
+      if (!isNewOrder && !isNaN(numericId) && !allowSharedInvoice && this.lastSavedPayload === payloadString) {
         if (!skipRefresh) {
           await this.refreshOrdersData();
           this.selectedOrderIds = new Set();
@@ -4563,6 +4581,22 @@ class OrdersView {
         return;
       }
 
+      const handleConflictOrThrow = async (res) => {
+        const errBody = await res.json().catch(() => ({}));
+        if (res.status === 409 && errBody.code === 'INVOICE_ALREADY_LINKED' && !allowSharedInvoice) {
+          const existingList = (errBody.linked_orders || [])
+            .map(o => `#${o.order_number || o.id}`)
+            .join(', ');
+          const confirmed = confirm(
+            `Invoice ${this.currentOrderData.bill_reference} is already linked to ${existingList || 'another order'}.\n\nLink Order #${this.currentOrderData.order_number || this.currentOrderData.id || 'this order'} to the same invoice as well?`
+          );
+          if (confirmed) {
+            return 'RETRY_SHARED';
+          }
+        }
+        throw new Error(errBody.error || errBody.message || `Failed to save order (${res.status})`);
+      };
+
       if (!isNewOrder && !isNaN(numericId)) {
         const res = await fetch(`/api/billing/orders/${numericId}`, {
           method: 'PUT',
@@ -4570,8 +4604,10 @@ class OrdersView {
           body: payloadString
         });
         if (!res.ok) {
-          const errBody = await res.json().catch(() => ({}));
-          throw new Error(errBody.error || errBody.message || `Failed to update order (${res.status})`);
+          const action = await handleConflictOrThrow(res);
+          if (action === 'RETRY_SHARED') {
+            return this.saveOrder(skipRefresh, true);
+          }
         }
         const body = await res.json();
         if (body) {
@@ -4585,8 +4621,10 @@ class OrdersView {
           body: payloadString
         });
         if (!res.ok) {
-          const errBody = await res.json().catch(() => ({}));
-          throw new Error(errBody.error || errBody.message || `Failed to create order (${res.status})`);
+          const action = await handleConflictOrThrow(res);
+          if (action === 'RETRY_SHARED') {
+            return this.saveOrder(skipRefresh, true);
+          }
         }
         const body = await res.json();
         if (body && body.id) {

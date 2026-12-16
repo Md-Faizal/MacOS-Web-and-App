@@ -128,7 +128,17 @@ test('persists dispatch details and prevents duplicate invoice references', asyn
       duplicateLinkResponse
     );
     assert.equal(duplicateLinkResponse.statusCode, 409);
+    assert.equal(duplicateLinkResponse.body.code, 'INVOICE_ALREADY_LINKED');
+    assert.equal(duplicateLinkResponse.body.linked_orders.length, 1);
     assert.match(duplicateLinkResponse.body.error, /already linked/);
+
+    const sharedLinkResponse = responseRecorder();
+    await handlers.updateOrder(
+      request({ bill_reference: 'INV-TEST-1', allow_shared_invoice: true }, secondOrderResponse.body.id),
+      sharedLinkResponse
+    );
+    assert.equal(sharedLinkResponse.statusCode, 200);
+    assert.equal(sharedLinkResponse.body.bill_reference, 'INV-TEST-1');
 
     const persistedOrder = db.prepare('SELECT lr_no, lr_date, transport, cases FROM orders WHERE id = ?')
       .get(createResponse.body.id);
