@@ -126,13 +126,33 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 20px;
-  padding: 12px;
+  padding: 10px 8px 10px 12px;
   box-shadow: 0 18px 44px -12px rgba(15, 23, 42, 0.22);
   z-index: 60;
-  max-height: 380px;
+  max-height: 360px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
   display: none;
   animation: fadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.search-dropdown::-webkit-scrollbar {
+  width: 6px;
+}
+
+.search-dropdown::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 12px 0;
+}
+
+.search-dropdown::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 999px;
+}
+
+.search-dropdown::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
 }
 
 .dark .search-dropdown {
@@ -247,56 +267,95 @@ body {
 
 .dock {
   position: fixed;
-  bottom: 18px;
+  bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px;
+  padding: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.84);
+  background: rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid var(--border);
-  box-shadow: 0 10px 35px -10px rgba(15, 23, 42, 0.18);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 10px 35px -10px rgba(15, 23, 42, 0.16), 0 2px 8px -2px rgba(15, 23, 42, 0.06);
   z-index: 50;
-  touch-action: none;
   user-select: none;
+}
+
+.dock-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  touch-action: none;
+}
+
+.dock-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+  flex-shrink: 0;
 }
 
 .dock-indicator {
   position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: 5px;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
   border-radius: 999px;
   background: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
   pointer-events: none;
   z-index: 0;
 }
 
 .dark .dock {
-  background: rgba(20, 23, 31, 0.84);
+  background: rgba(20, 23, 31, 0.82);
+  border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 14px 40px -10px rgba(0, 0, 0, 0.65);
 }
 
 .dock button {
   position: relative;
   z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: none;
   background: transparent;
   color: var(--muted);
   border-radius: 999px;
-  padding: 8px 14px;
-  font-size: 0.78rem;
+  padding: 8px 16px;
+  font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
-  transition: color 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.dock button:hover {
+  color: var(--text);
 }
 
 .dock button.active {
   color: var(--surface);
+}
+
+.dock-theme-btn {
+  padding: 8px 12px !important;
+  font-size: 0.78rem !important;
+}
+
+.dock-theme-btn:hover {
+  background: rgba(15, 23, 42, 0.05) !important;
+}
+
+.dark .dock-theme-btn:hover {
+  background: rgba(255, 255, 255, 0.1) !important;
 }
 
 .page-in {

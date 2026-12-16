@@ -75,7 +75,16 @@ function initTheme() {
       mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.classList.toggle('dark', isDark);
     const btn = document.getElementById('themeToggleBtn');
-    if (btn) btn.textContent = mode === 'dark' ? '🌙 Dark' : mode === 'light' ? '☀️ Light' : '🖥️ System';
+    if (btn) {
+      const icon =
+        mode === 'dark'
+          ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>'
+          : mode === 'light'
+            ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>'
+            : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>';
+      const label = mode.charAt(0).toUpperCase() + mode.slice(1);
+      btn.innerHTML = `${icon}<span>${label}</span>`;
+    }
   };
   apply(saved);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -539,15 +548,15 @@ function renderSearchDropdown(open) {
 }
 
 function positionDockIndicator(draggingLeft = null) {
-  const dock = document.getElementById('siteDock');
+  const group = document.getElementById('dockGroup');
   const indicator = document.getElementById('dockIndicator');
-  const activeBtn = dock?.querySelector('[data-nav].active');
-  if (!dock || !indicator || !activeBtn) return;
-  const dRect = dock.getBoundingClientRect();
+  const activeBtn = group?.querySelector('[data-nav].active');
+  if (!group || !indicator || !activeBtn) return;
+  const gRect = group.getBoundingClientRect();
   const aRect = activeBtn.getBoundingClientRect();
-  const left = draggingLeft !== null ? draggingLeft : aRect.left - dRect.left;
+  const left = draggingLeft !== null ? draggingLeft : aRect.left - gRect.left;
   indicator.style.width = `${aRect.width}px`;
-  indicator.style.transform = `translate3d(${left - 5}px, 0, 0)`;
+  indicator.style.transform = `translate3d(${left - 2}px, 0, 0)`;
   indicator.style.transition =
     draggingLeft !== null
       ? 'none'
@@ -555,50 +564,50 @@ function positionDockIndicator(draggingLeft = null) {
 }
 
 function initDraggableDock() {
-  const dock = document.getElementById('siteDock');
+  const group = document.getElementById('dockGroup');
   const indicator = document.getElementById('dockIndicator');
-  if (!dock || !indicator) return;
+  if (!group || !indicator) return;
 
   let dragState = null;
 
-  dock.addEventListener('pointerdown', (e) => {
-    const activeBtn = dock.querySelector('[data-nav].active');
+  group.addEventListener('pointerdown', (e) => {
+    const activeBtn = group.querySelector('[data-nav].active');
     if (!activeBtn) return;
-    const dRect = dock.getBoundingClientRect();
+    const gRect = group.getBoundingClientRect();
     const aRect = activeBtn.getBoundingClientRect();
     dragState = {
       startX: e.clientX,
-      initLeft: aRect.left - dRect.left,
+      initLeft: aRect.left - gRect.left,
       width: aRect.width,
       moved: false,
-      curLeft: aRect.left - dRect.left,
+      curLeft: aRect.left - gRect.left,
     };
   });
 
-  dock.addEventListener('pointermove', (e) => {
+  group.addEventListener('pointermove', (e) => {
     if (!dragState) return;
     const dx = e.clientX - dragState.startX;
     if (!dragState.moved && Math.abs(dx) > 6) {
       dragState.moved = true;
-      dock.setPointerCapture(e.pointerId);
+      group.setPointerCapture(e.pointerId);
     }
     if (!dragState.moved) return;
-    const maxLeft = Math.max(5, dock.clientWidth - dragState.width - 5);
-    dragState.curLeft = Math.max(5, Math.min(maxLeft, dragState.initLeft + dx));
+    const maxLeft = Math.max(2, group.clientWidth - dragState.width - 2);
+    dragState.curLeft = Math.max(2, Math.min(maxLeft, dragState.initLeft + dx));
     positionDockIndicator(dragState.curLeft);
   });
 
   const finish = (e) => {
     if (!dragState) return;
-    if (dock.hasPointerCapture(e.pointerId)) dock.releasePointerCapture(e.pointerId);
+    if (group.hasPointerCapture(e.pointerId)) group.releasePointerCapture(e.pointerId);
     if (dragState.moved) {
       const center = dragState.curLeft + dragState.width / 2;
-      const dRect = dock.getBoundingClientRect();
+      const gRect = group.getBoundingClientRect();
       let best = activeView;
       let bestDist = Infinity;
-      dock.querySelectorAll('[data-nav]').forEach((btn) => {
+      group.querySelectorAll('[data-nav]').forEach((btn) => {
         const r = btn.getBoundingClientRect();
-        const c = r.left - dRect.left + r.width / 2;
+        const c = r.left - gRect.left + r.width / 2;
         const dist = Math.abs(center - c);
         if (dist < bestDist) {
           bestDist = dist;
@@ -616,8 +625,8 @@ function initDraggableDock() {
     dragState = null;
   };
 
-  dock.addEventListener('pointerup', finish);
-  dock.addEventListener('pointercancel', finish);
+  group.addEventListener('pointerup', finish);
+  group.addEventListener('pointercancel', finish);
   window.addEventListener('resize', () => positionDockIndicator(null));
 }
 
