@@ -23,6 +23,133 @@ fn format_date(date_str: &str) -> String {
     }
 }
 
+fn parse_dmy_tuple(date_str: &str) -> Option<(String, String, String)> {
+    let s = date_str.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let date_part = s.split('T').next().unwrap_or(s).trim();
+    let parts: Vec<&str> = date_part.split('-').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    if parts[0].len() == 4 {
+        Some((parts[2].to_string(), parts[1].to_string(), parts[0].to_string()))
+    } else if parts[2].len() == 4 {
+        Some((parts[0].to_string(), parts[1].to_string(), parts[2].to_string()))
+    } else {
+        None
+    }
+}
+
+fn format_compact_dates(raw: &str) -> String {
+    let tokens: Vec<&str> = raw.split(',').map(|t| t.trim()).filter(|t| !t.is_empty()).collect();
+    if tokens.is_empty() {
+        return String::new();
+    }
+    if tokens.len() == 1 {
+        return format_date(tokens[0]);
+    }
+
+    let mut unique_dmy: Vec<(String, String, String)> = Vec::new();
+    for token in &tokens {
+        let Some(dmy) = parse_dmy_tuple(token) else {
+            return tokens.iter().map(|t| format_date(t)).collect::<Vec<_>>().join(", ");
+        };
+        if !unique_dmy.contains(&dmy) {
+            unique_dmy.push(dmy);
+        }
+    }
+
+    if unique_dmy.len() == 1 {
+        let (d, m, y) = &unique_dmy[0];
+        return format!("{}-{}-{}", d, m, y);
+    }
+
+    let first_year = &unique_dmy[0].2;
+    let same_year = unique_dmy.iter().all(|(_, _, y)| y == first_year);
+    if !same_year {
+        return unique_dmy
+            .iter()
+            .map(|(d, m, y)| format!("{}-{}-{}", d, m, y))
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+
+    let first_month = &unique_dmy[0].1;
+    let same_month = unique_dmy.iter().all(|(_, m, _)| m == first_month);
+    if same_month {
+        let days = unique_dmy.iter().map(|(d, _, _)| d.as_str()).collect::<Vec<_>>().join(", ");
+        return format!("{}-{}-{}", days, first_month, first_year);
+    }
+
+    // Same year, different months: group consecutive/matching months
+    let mut month_groups: Vec<(String, Vec<String>)> = Vec::new();
+    for (d, m, _) in &unique_dmy {
+        if let Some(group) = month_groups.iter_mut().find(|(gm, _)| gm == m) {
+            group.1.push(d.clone());
+        } else {
+            month_groups.push((m.clone(), vec![d.clone()]));
+        }
+    }
+    let body = month_groups
+        .iter()
+        .map(|(m, days)| format!("{}-{}", days.join(", "), m))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{}-{}", body, first_year)
+}
+
+fn split_order_ref_parts(raw: &str) -> (String, String) {
+    let trimmed = raw.trim();
+    let digit_start = trimmed.find(|c: char| c.is_ascii_digit());
+    match digit_start {
+        Some(idx) if trimmed[idx..].chars().all(|c| c.is_ascii_digit()) => {
+            let prefix = trimmed[..idx].replace(" - ", "-");
+            (prefix, trimmed[idx..].to_string())
+        }
+        _ => (trimmed.to_string(), String::new()),
+    }
+}
+
+fn format_compact_order_refs(raw: &str) -> String {
+    let tokens: Vec<&str> = raw.split(',').map(|t| t.trim()).filter(|t| !t.is_empty()).collect();
+    if tokens.len() <= 1 {
+        return raw.trim().to_string();
+    }
+
+    let mut out: Vec<String> = Vec::with_capacity(tokens.len());
+    let (base_prefix, base_digits) = split_order_ref_parts(tokens[0]);
+    out.push(format!("{}{}", base_prefix, base_digits));
+
+    let base_year = if base_digits.len() >= 4 {
+        Some(&base_digits[..2])
+    } else {
+        None
+    };
+
+    for token in tokens.iter().skip(1) {
+        let (prefix, digits) = split_order_ref_parts(token);
+        let curr_year = if digits.len() >= 4 {
+            Some(&digits[..2])
+        } else {
+            None
+        };
+        if !digits.is_empty()
+            && prefix.eq_ignore_ascii_case(&base_prefix)
+            && base_year.is_some()
+            && base_year == curr_year
+        {
+            let tail = digits[2..].trim_start_matches('0');
+            out.push(if tail.is_empty() { "0".to_string() } else { tail.to_string() });
+        } else {
+            out.push(format!("{}{}", prefix, digits));
+        }
+    }
+
+    out.join(", ")
+}
+
 fn format_expiry_month_year(date_str: &str) -> String {
     let date_part = date_str.trim().split('T').next().unwrap_or("").trim();
     if date_part.is_empty() {
@@ -1325,7 +1452,10 @@ fn render_invoice_sheet(
             dispatch_cell_x,
             row0_y + 6.0,
             dispatch_cell_width,
-            &format!("Order Ref: {}", data.order_no.as_deref().unwrap_or("")),
+            &format!(
+                "Order Ref: {}",
+                format_compact_order_refs(data.order_no.as_deref().unwrap_or(""))
+            ),
         );
         draw_fitted_string(
             canvas,
@@ -1336,7 +1466,7 @@ fn render_invoice_sheet(
             dispatch_cell_width,
             &format!(
                 "Order Date {}",
-                format_date(data.order_date.as_deref().unwrap_or(""))
+                format_compact_dates(data.order_date.as_deref().unwrap_or(""))
             ),
         );
         if let Some(cases) = data.cases {
@@ -1402,7 +1532,7 @@ fn render_invoice_sheet(
             dispatch_cell_width,
             &format!(
                 "L.R. Date {}",
-                format_date(data.lr_date.as_deref().unwrap_or(""))
+                format_compact_dates(data.lr_date.as_deref().unwrap_or(""))
             ),
         );
         draw_fitted_string(
@@ -2917,5 +3047,19 @@ mod tests {
         assert!(pdf_str.contains("Licence No. : DL-999"));
         assert!(pdf_str.contains("PAN : ABCDE1234F"));
         assert!(pdf_str.contains("GSTIN : 21ABCDE1234F1Z5"));
+    }
+
+    #[test]
+    fn test_compact_order_refs_and_dates() {
+        assert_eq!(format_compact_order_refs("ORD-260044, ORD-260045"), "ORD-260044, 45");
+        assert_eq!(format_compact_order_refs("ORD - 260044, ORD - 260045"), "ORD-260044, 45");
+        assert_eq!(format_compact_order_refs("220031, 220032"), "220031, 32");
+        assert_eq!(format_compact_order_refs("ORD-260099, ORD-260100"), "ORD-260099, 100");
+        assert_eq!(format_compact_order_refs("ORD-250199, ORD-260001"), "ORD-250199, ORD-260001");
+
+        assert_eq!(format_compact_dates("2026-12-11, 2026-12-11"), "11-12-2026");
+        assert_eq!(format_compact_dates("2026-12-11, 2026-12-13"), "11, 13-12-2026");
+        assert_eq!(format_compact_dates("2026-11-29, 2026-12-02"), "29-11, 02-12-2026");
+        assert_eq!(format_compact_dates("2025-12-30, 2026-01-02"), "30-12-2025, 02-01-2026");
     }
 }

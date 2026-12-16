@@ -40,12 +40,15 @@ test('loads dispatch data only from the matching customer order linked to the in
       INSERT INTO orders
         (id, order_number, customer_id, order_date, bill_reference, lr_no, lr_date, transport, cases, updated_at)
       VALUES
-        (3, 'ORD-LINKED-2', 1, '2025-02-11', 'INV-25-1', 'LR-52', '2025-02-12', 'Sample Transport', 2, '2025-02-14')
+        (3, 'ORD-260044', 1, '2026-12-11', 'INV-26-MULTI', 'LR-52', '2026-12-13', 'Sample Transport', 2, '2026-12-14'),
+        (4, 'ORD-260045', 1, '2026-12-13', 'INV-26-MULTI', 'LR-52', '2026-12-13', 'Sample Transport', 3, '2026-12-14')
     `).run();
 
-    const combined = findLinkedOrderDetails(db, 1, 'INV-25-1');
-    assert.equal(combined.order_no, 'ORD-LINKED, ORD-LINKED-2');
-    assert.equal(combined.lr_no, 'LR-51, LR-52');
+    const combined = findLinkedOrderDetails(db, 1, 'INV-26-MULTI');
+    assert.equal(combined.order_no, 'ORD-260044, 45');
+    assert.equal(combined.order_date, '2026-12-11, 2026-12-13');
+    assert.equal(combined.lr_no, 'LR-52');
+    assert.equal(combined.lr_date, '2026-12-13');
     assert.equal(combined.transport, 'Sample Transport');
     assert.equal(combined.cases, 5);
     assert.equal(combined.linked_orders.length, 2);
