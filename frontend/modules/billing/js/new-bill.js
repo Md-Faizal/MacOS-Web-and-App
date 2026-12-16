@@ -3820,7 +3820,8 @@ class BillEditor {
     }
 
     openInvoiceDispatchModal() {
-      const order = this.selectedOrderForBill;
+      const orders = this.selectedOrdersForBill || [];
+      const order = orders[0];
       if (!order) {
         this.showNotification('Link an order to this invoice before editing its LR and transport details.', 'warning');
         return;
@@ -3830,6 +3831,14 @@ class BillEditor {
       const overlay = document.createElement('div');
       overlay.id = 'invoiceDispatchModal';
       overlay.className = 'variant-modal-overlay';
+      const orderSelectorHtml = orders.length > 1 ? `
+        <label style="display:grid; gap:5px; font-size:11px; font-weight:600; color:#fff;">
+          Order to Update (${orders.length} linked)
+          <select name="order_id" id="dispatchOrderSelect" class="form-input">
+            ${orders.map(o => `<option value="${this.escapeHtml(o.id)}">${this.escapeHtml(o.order_number || `Order ${o.id}`)}</option>`).join('')}
+          </select>
+        </label>
+      ` : '';
       overlay.innerHTML = `
       <div class="variant-modal" style="max-width:420px;">
         <div class="variant-modal-header">
@@ -3838,6 +3847,7 @@ class BillEditor {
         </div>
         <form id="invoiceDispatchForm">
           <div class="variant-modal-body" style="display:grid; gap:12px;">
+            ${orderSelectorHtml}
             <label style="display:grid; gap:5px; font-size:11px; font-weight:600; color:#fff;">
               L.R. Number
               <input name="lr_no" type="text" maxlength="80" value="${this.escapeHtml(order.lr_no || '')}" class="form-input">
@@ -3861,6 +3871,16 @@ class BillEditor {
     `;
       this.viewContainer.appendChild(overlay);
 
+      const orderSelect = overlay.querySelector('#dispatchOrderSelect');
+      if (orderSelect) {
+        orderSelect.addEventListener('change', () => {
+          const picked = orders.find(o => String(o.id) === String(orderSelect.value)) || order;
+          overlay.querySelector('input[name="lr_no"]').value = picked.lr_no || '';
+          overlay.querySelector('input[name="lr_date"]').value = String(picked.lr_date || '').slice(0, 10);
+          overlay.querySelector('input[name="transport"]').value = picked.transport || '';
+        });
+      }
+
       const close = () => overlay.remove();
       overlay.querySelectorAll('[data-close-dispatch]').forEach(button => button.addEventListener('click', close));
       overlay.addEventListener('click', event => {
@@ -3872,10 +3892,12 @@ class BillEditor {
         const saveButton = overlay.querySelector('#saveInvoiceDispatchBtn');
         const errorElement = overlay.querySelector('#invoiceDispatchError');
         const formData = new FormData(form);
+        const targetOrderId = orderSelect ? orderSelect.value : order.id;
+        const targetOrder = orders.find(o => String(o.id) === String(targetOrderId)) || order;
         saveButton.disabled = true;
         errorElement.style.display = 'none';
         try {
-          const response = await fetch(`/api/billing/orders/${encodeURIComponent(order.id)}`, {
+          const response = await fetch(`/api/billing/orders/${encodeURIComponent(targetOrder.id)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -3886,7 +3908,9 @@ class BillEditor {
           });
           const result = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(result.error || `Unable to save order details (${response.status}).`);
-          this.selectedOrderForBill = { ...order, ...result };
+          this.selectedOrdersForBill = (this.selectedOrdersForBill || []).map(o =>
+            String(o.id) === String(targetOrder.id) ? { ...o, ...result } : o
+          );
           this.renderInvoiceOrderSummary();
           close();
           this.showNotification('Order LR and transport details saved.', 'success');

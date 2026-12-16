@@ -2634,6 +2634,7 @@ class BillingDashboard {
     let totalDeliveredValue = 0;
     let totalLostValue = 0;
     let totalPaidOnOrders = 0;
+    const countedPaidBillIds = new Set();
 
     periodOrders.forEach(o => {
       let orderOrderedQty = 0;
@@ -2669,7 +2670,8 @@ class BillingDashboard {
 
       if (o.bill_reference) {
         const matchingBill = filteredBills.find(b => b.invoice_no === o.bill_reference);
-        if (matchingBill) {
+        if (matchingBill && !countedPaidBillIds.has(matchingBill.id)) {
+          countedPaidBillIds.add(matchingBill.id);
           const remaining = billBalances[matchingBill.id] !== undefined ? billBalances[matchingBill.id] : matchingBill.total;
           const paidOnOrder = Math.max(0, matchingBill.total - remaining);
           totalPaidOnOrders += paidOnOrder;

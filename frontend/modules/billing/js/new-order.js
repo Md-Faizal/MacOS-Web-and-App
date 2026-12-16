@@ -1936,6 +1936,19 @@ class OrdersView {
         updated_at: order.updated_at
       });
 
+      const normalizedCardRef = String(order.bill_reference || '').trim().toLowerCase();
+      const cardSharedCount = normalizedCardRef
+        ? (this.orders || []).filter(o =>
+            o
+            && String(o.id) !== String(orderId)
+            && String(o.customer_id) === String(customerId)
+            && String(o.bill_reference || '').trim().toLowerCase() === normalizedCardRef
+          ).length
+        : 0;
+      const billRefBadgeHtml = order.bill_reference
+        ? `<div style="font-size: 9px; font-weight: 700; color: ${cardSharedCount > 0 ? '#92400e' : '#0369a1'}; background: ${cardSharedCount > 0 ? '#fef3c7' : '#e0f2fe'}; border: 1px solid ${cardSharedCount > 0 ? '#fde68a' : '#bae6fd'}; padding: 1px 6px; border-radius: 2px; display: inline-block; margin-top: 2px;">${cardSharedCount > 0 ? '🔗' : '🧾'} ${Utils.escapeHtml(order.bill_reference)}${cardSharedCount > 0 ? ` (+${cardSharedCount})` : ''}</div>`
+        : '';
+
       return `
       <div class="orders-order-record" data-order-id="${orderId}" data-total-items="${itemCount}" data-worker-audit='${auditInfo.replace(/'/g, "&#39;")}' style="padding: 12px; background: #fafafa; border: 2px solid #666666; border-radius: 2px; margin-bottom: 8px; cursor: pointer; transition: all 0.15s; font-family: 'Courier New', monospace; position: relative;">
         <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 6px;">
@@ -1953,6 +1966,7 @@ class OrdersView {
           <div style="font-size: 10px; color: #666666; letter-spacing: 0.2px;">◆ ${customerName}${isCustExcluded ? ' <span title="Excluded from Global Stats">🚫</span>' : ''}</div>
           ${showCheckbox ? `<input type="checkbox" class="order-multiselect-checkbox" data-order-id="${orderId}" style="margin-left: 8px; position: static;" onclick="event.stopPropagation(); window.currentOrdersView.toggleOrderSelection('${orderId}')">` : ''}
         </div>
+        ${billRefBadgeHtml}
         <div id="details-${prefix}${orderId}" style="display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid #cccccc;"></div>
       </div>
     `;
@@ -2459,6 +2473,18 @@ class OrdersView {
 
         const delTitle = this.createBaseElement('h3', { margin: '20px 0 12px 0', fontSize: '13px', fontWeight: '900', color: '#000', textTransform: 'uppercase', letterSpacing: '0.8px', borderBottom: '2px solid #000', paddingBottom: '8px' }, '🚚 DELIVERY DETAILS');
         const delBox = this.createBaseElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '20px' });
+        const normalizedOrderRef = String(order.bill_reference || '').trim().toLowerCase();
+        const sharedOrders = normalizedOrderRef
+          ? (this.orders || []).filter(o =>
+              o
+              && String(o.id) !== String(order.id)
+              && String(o.customer_id) === String(order.customer_id)
+              && String(o.bill_reference || '').trim().toLowerCase() === normalizedOrderRef
+            )
+          : [];
+        const sharedNoticeHtml = sharedOrders.length > 0
+          ? `<div style="margin-top:6px;"><span style="display:inline-flex; align-items:center; gap:3px; background:#fef3c7; color:#92400e; border:1px solid #fde68a; font-size:10px; font-weight:700; padding:2px 8px; border-radius:12px;">🔗 Shared with ${Utils.escapeHtml(sharedOrders.map(o => o.order_number || `#${o.id}`).join(', '))}</span></div>`
+          : '';
         delBox.innerHTML = `
         <div style="padding: 12px; background: #f0fdf4; border: 1px solid #86efac; border-radius: 3px;">
           <div style="font-size: 10px; color: #16a34a; font-weight: 600; margin-bottom: 4px;">DELIVERY DATE</div>
@@ -2466,7 +2492,8 @@ class OrdersView {
         </div>
         <div style="padding: 12px; background: #eff6ff; border: 1px solid #93c5fd; border-radius: 3px;">
           <div style="font-size: 10px; color: #0284c7; font-weight: 600; margin-bottom: 4px;">BILL REFERENCE</div>
-          <div style="font-size: 12px; font-weight: 700; color: #000000; font-family: 'Courier New', monospace;">${order.bill_reference || 'Not linked'}</div>
+          <div style="font-size: 12px; font-weight: 700; color: #000000; font-family: 'Courier New', monospace;">${order.bill_reference ? Utils.escapeHtml(order.bill_reference) : 'Not linked'}</div>
+          ${sharedNoticeHtml}
         </div>
       `;
         modalContent.append(delTitle, delBox);
@@ -3997,6 +4024,22 @@ class OrdersView {
           textSpan.style.gap = '6px';
           textSpan.innerHTML = `<strong>Linked reference:</strong> <code style="background:#e2e8f0; padding:2px 6px; border-radius:3px; font-weight:600;">${Utils.escapeHtml(this.currentOrderData.bill_reference)}</code>`;
           summary.appendChild(textSpan);
+
+          const normalizedRef = String(this.currentOrderData.bill_reference || '').trim().toLowerCase();
+          const sharedSiblings = normalizedRef
+            ? (this.orders || []).filter(o =>
+                o
+                && String(o.id) !== String(this.currentOrderData?.id)
+                && String(o.customer_id) === String(this.currentOrderData?.customer_id)
+                && String(o.bill_reference || '').trim().toLowerCase() === normalizedRef
+              )
+            : [];
+          if (sharedSiblings.length > 0) {
+            const sharedBadge = document.createElement('span');
+            sharedBadge.style.cssText = 'display:inline-flex; align-items:center; gap:3px; background:#fef3c7; color:#92400e; border:1px solid #fde68a; font-size:10px; font-weight:700; padding:2px 8px; border-radius:12px; letter-spacing:0.3px;';
+            sharedBadge.textContent = `🔗 Shared with ${sharedSiblings.map(o => o.order_number || `#${o.id}`).join(', ')}`;
+            summary.appendChild(sharedBadge);
+          }
 
           const clearBtn = document.createElement('button');
           clearBtn.type = 'button';
