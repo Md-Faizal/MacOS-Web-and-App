@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
 </head>
 <body>
   <div class="wrap">
@@ -65,13 +65,14 @@
     </footer>
   </div>
 
-  <nav class="dock" aria-label="Site Navigation">
+  <nav class="dock" id="siteDock" aria-label="Site Navigation">
+    <div class="dock-indicator" id="dockIndicator"></div>
     <button type="button" class="active" data-nav="home">Home</button>
     <button type="button" data-nav="products">Products</button>
     <button type="button" data-nav="about">About</button>
     <button type="button" id="themeToggleBtn">🖥️ System</button>
   </nav>
 
-  <script type="module" src="/app.js?v=5"></script>
+  <script type="module" src="/app.js?v=6"></script>
 </body>
 </html>

@@ -26,6 +26,41 @@ function formatINR(val) {
   return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function animateNumbers(container) {
+  if (!container) return;
+  container.querySelectorAll('[data-rollover]').forEach((el) => {
+    const target = Number(el.getAttribute('data-rollover') || 0);
+    const kind = el.getAttribute('data-rollover-kind') || 'int';
+    const prefix = el.getAttribute('data-prefix') || '';
+    const suffix = el.getAttribute('data-suffix') || '';
+    const startVal = Number(el.getAttribute('data-start') || 0);
+    const duration = 550;
+    const t0 = performance.now();
+
+    const tick = (now) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const cur = startVal + (target - startVal) * easeOutCubic(p);
+      if (kind === 'inr') {
+        el.textContent = prefix + formatINR(cur) + suffix;
+      } else {
+        el.textContent = prefix + Math.round(cur).toLocaleString('en-IN') + suffix;
+      }
+      if (p < 1) requestAnimationFrame(tick);
+      else {
+        el.textContent =
+          kind === 'inr'
+            ? prefix + formatINR(target) + suffix
+            : prefix + Math.round(target).toLocaleString('en-IN') + suffix;
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
 function formatDate(val) {
   if (!val) return 'Verified Active';
   const d = new Date(val);
@@ -113,7 +148,7 @@ function productCardHtml(p) {
             <div style="font-size:0.7rem; color:var(--muted); font-weight:500;">${cat}</div>
             <h3 style="margin:2px 0 0; font-size:0.95rem; font-weight:600;">${p.name}</h3>
           </div>
-          <span class="tabular-nums" style="font-weight:600; font-size:0.95rem;">${formatINR(mrp)}</span>
+          <span class="tabular-nums" style="font-weight:600; font-size:0.95rem;" data-rollover="${Number(mrp)}" data-rollover-kind="inr">${formatINR(mrp)}</span>
         </div>
         <p style="margin:8px 0 0; font-size:0.78rem; color:var(--muted); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;">
           ${desc}
@@ -150,7 +185,7 @@ function renderHome() {
   const featured = catalog.slice(0, 6);
 
   root.innerHTML = `
-    <div class="fade-in" style="display:flex; flex-direction:column; gap:22px;">
+    <div class="page-in" style="display:flex; flex-direction:column; gap:22px;">
       <!-- Brand Hero -->
       <section class="squircle" style="padding:32px 28px;">
         <span class="badge">🏅 Odisha's 2nd Oldest AYUSH Company · Est. 1952 · GMP Certified</span>
@@ -170,12 +205,12 @@ function renderHome() {
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-top:26px;">
           <div class="tile">
             <div style="font-size:0.72rem; color:var(--muted);">Heritage</div>
-            <div class="tabular-nums" style="font-size:1.35rem; font-weight:700; margin-top:4px;">Est. 1952</div>
+            <div class="tabular-nums" style="font-size:1.35rem; font-weight:700; margin-top:4px;" data-rollover="1952" data-start="1900" data-prefix="Est. ">Est. 1952</div>
             <div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">70+ years in Odisha</div>
           </div>
           <div class="tile">
             <div style="font-size:0.72rem; color:var(--muted);">Formulations</div>
-            <div class="tabular-nums" style="font-size:1.35rem; font-weight:700; margin-top:4px;">${catalog.length}+ SKUs</div>
+            <div class="tabular-nums" style="font-size:1.35rem; font-weight:700; margin-top:4px;" data-rollover="${catalog.length}" data-suffix="+ SKUs">${catalog.length}+ SKUs</div>
             <div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">Classical AYUSH range</div>
           </div>
           <div class="tile">
@@ -185,7 +220,7 @@ function renderHome() {
           </div>
           <div class="tile">
             <div style="font-size:0.72rem; color:var(--muted);">Direct Supply</div>
-            <div style="font-size:1.35rem; font-weight:700; margin-top:4px;">2 Offices</div>
+            <div class="tabular-nums" style="font-size:1.35rem; font-weight:700; margin-top:4px;" data-rollover="2" data-suffix=" Offices">2 Offices</div>
             <div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">Aska &amp; Bhubaneswar</div>
           </div>
         </div>
@@ -243,6 +278,7 @@ function renderHome() {
   });
 
   attachProductCardHandlers(root);
+  animateNumbers(root);
 }
 
 function renderProductsPage() {
@@ -265,12 +301,12 @@ function renderProductsPage() {
   });
 
   root.innerHTML = `
-    <div class="fade-in" style="display:flex; flex-direction:column; gap:20px;">
+    <div class="page-in" style="display:flex; flex-direction:column; gap:20px;">
       <section class="squircle">
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:16px; align-items:center;">
           <div>
             <span class="badge">Product Catalog &amp; Batch Verification</span>
-            <h1 style="margin:10px 0 4px; font-size:1.55rem; letter-spacing:-0.02em;">All Formulations (${filtered.length})</h1>
+            <h1 style="margin:10px 0 4px; font-size:1.55rem; letter-spacing:-0.02em;">All Formulations (<span class="tabular-nums" data-rollover="${filtered.length}">${filtered.length}</span>)</h1>
             <p style="margin:0; font-size:0.84rem; color:var(--muted);">
               Click any product to inspect pack sizes, INR pricing, HSN code, and batch verification.
             </p>
@@ -288,7 +324,7 @@ function renderProductsPage() {
         </div>
       </section>
 
-      <section class="catalog-grid">
+      <section class="catalog-grid content-in">
         ${filtered.map(productCardHtml).join('')}
       </section>
     </div>
@@ -307,6 +343,7 @@ function renderProductsPage() {
   });
 
   attachProductCardHandlers(root);
+  animateNumbers(root);
 }
 
 function renderProductDetail() {
@@ -320,7 +357,7 @@ function renderProductDetail() {
   const batch = selectedBatch || variants?.[0]?.batches?.[0] || null;
 
   root.innerHTML = `
-    <div class="fade-in" style="display:flex; flex-direction:column; gap:18px;">
+    <div class="page-in" style="display:flex; flex-direction:column; gap:18px;">
       <div style="display:flex; gap:10px;">
         <button class="btn" id="backToProductsBtn">← All Products</button>
         <button class="btn" id="detailHomeBtn">Home</button>
@@ -339,7 +376,7 @@ function renderProductDetail() {
           </div>
           <div style="text-align:right;">
             <div style="font-size:0.75rem; color:var(--muted);">Standard MRP (INR)</div>
-            <div class="tabular-nums" style="font-size:1.75rem; font-weight:700;">${formatINR(p.mrp ?? batch?.mrp ?? 0)}</div>
+            <div class="tabular-nums" style="font-size:1.75rem; font-weight:700;" data-rollover="${Number(p.mrp ?? batch?.mrp ?? 0)}" data-rollover-kind="inr">${formatINR(p.mrp ?? batch?.mrp ?? 0)}</div>
           </div>
         </div>
 
@@ -394,13 +431,14 @@ function renderProductDetail() {
     activeView = 'home';
     render();
   });
+  animateNumbers(root);
 }
 
 function renderAbout() {
   const root = document.getElementById('mainView');
   if (!root) return;
   root.innerHTML = `
-    <section class="squircle fade-in">
+    <section class="squircle page-in">
       <span class="badge">Established 1952 · Odisha, India</span>
       <h1 style="margin:10px 0 6px; font-size:1.65rem;">About Utkal Chemical Aushadhalaya</h1>
       <p style="font-size:0.9rem; color:var(--muted); max-width:740px;">
@@ -500,6 +538,89 @@ function renderSearchDropdown(open) {
   });
 }
 
+function positionDockIndicator(draggingLeft = null) {
+  const dock = document.getElementById('siteDock');
+  const indicator = document.getElementById('dockIndicator');
+  const activeBtn = dock?.querySelector('[data-nav].active');
+  if (!dock || !indicator || !activeBtn) return;
+  const dRect = dock.getBoundingClientRect();
+  const aRect = activeBtn.getBoundingClientRect();
+  const left = draggingLeft !== null ? draggingLeft : aRect.left - dRect.left;
+  indicator.style.width = `${aRect.width}px`;
+  indicator.style.transform = `translate3d(${left - 5}px, 0, 0)`;
+  indicator.style.transition =
+    draggingLeft !== null
+      ? 'none'
+      : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), width 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+}
+
+function initDraggableDock() {
+  const dock = document.getElementById('siteDock');
+  const indicator = document.getElementById('dockIndicator');
+  if (!dock || !indicator) return;
+
+  let dragState = null;
+
+  dock.addEventListener('pointerdown', (e) => {
+    const activeBtn = dock.querySelector('[data-nav].active');
+    if (!activeBtn) return;
+    const dRect = dock.getBoundingClientRect();
+    const aRect = activeBtn.getBoundingClientRect();
+    dragState = {
+      startX: e.clientX,
+      initLeft: aRect.left - dRect.left,
+      width: aRect.width,
+      moved: false,
+      curLeft: aRect.left - dRect.left,
+    };
+  });
+
+  dock.addEventListener('pointermove', (e) => {
+    if (!dragState) return;
+    const dx = e.clientX - dragState.startX;
+    if (!dragState.moved && Math.abs(dx) > 6) {
+      dragState.moved = true;
+      dock.setPointerCapture(e.pointerId);
+    }
+    if (!dragState.moved) return;
+    const maxLeft = Math.max(5, dock.clientWidth - dragState.width - 5);
+    dragState.curLeft = Math.max(5, Math.min(maxLeft, dragState.initLeft + dx));
+    positionDockIndicator(dragState.curLeft);
+  });
+
+  const finish = (e) => {
+    if (!dragState) return;
+    if (dock.hasPointerCapture(e.pointerId)) dock.releasePointerCapture(e.pointerId);
+    if (dragState.moved) {
+      const center = dragState.curLeft + dragState.width / 2;
+      const dRect = dock.getBoundingClientRect();
+      let best = activeView;
+      let bestDist = Infinity;
+      dock.querySelectorAll('[data-nav]').forEach((btn) => {
+        const r = btn.getBoundingClientRect();
+        const c = r.left - dRect.left + r.width / 2;
+        const dist = Math.abs(center - c);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = btn.getAttribute('data-nav') || best;
+        }
+      });
+      if (best !== activeView) {
+        activeView = best;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        render();
+      } else {
+        positionDockIndicator(null);
+      }
+    }
+    dragState = null;
+  };
+
+  dock.addEventListener('pointerup', finish);
+  dock.addEventListener('pointercancel', finish);
+  window.addEventListener('resize', () => positionDockIndicator(null));
+}
+
 function render() {
   document.querySelectorAll('[data-nav]').forEach((b) => {
     const target = b.getAttribute('data-nav');
@@ -512,10 +633,12 @@ function render() {
   else if (activeView === 'products') renderProductsPage();
   else if (activeView === 'about') renderAbout();
   else renderHome();
+  requestAnimationFrame(() => positionDockIndicator(null));
 }
 
 async function boot() {
   initTheme();
+  initDraggableDock();
 
   try {
     const fb = await fetch('/catalog-fallback.json');
