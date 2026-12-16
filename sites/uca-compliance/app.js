@@ -3,7 +3,7 @@ const LIVE_CATALOG_API = 'https://mac.faizal.uk/api/products/public/catalog';
 let catalog = [];
 let activeCategory = 'All';
 let searchQuery = '';
-let activeView = 'catalog'; // 'catalog' | 'product' | 'about'
+let activeView = 'home'; // 'home' | 'products' | 'product' | 'about'
 let selectedProduct = null;
 let selectedBatch = null;
 
@@ -12,9 +12,11 @@ function buildDescription(product) {
     return product.description.trim();
   }
   const cat = (product.category_name || 'Ayurvedic Formulation').split('/')[0].trim();
-  const pack = product.pack || product.variants?.[0]?.pack_size_value
-    ? `${product.pack || `${product.variants[0].pack_size_value} ${product.variants[0].pack_size_type}`}`
-    : 'Standard Pack';
+  const pack =
+    product.pack ||
+    (product.variants?.[0]?.pack_size_value
+      ? `${product.variants[0].pack_size_value} ${product.variants[0].pack_size_type}`
+      : 'Standard Pack');
   const hsn = product.hsn_code ? ` (HSN ${product.hsn_code})` : '';
   return `Authentic GMP-certified ${cat} formulation manufactured by Utkal Chemical Aushadhalaya (Estd. 1952). Supplied in ${pack} commercial packaging${hsn} for licensed pharmacies and distributors.`;
 }
@@ -61,6 +63,11 @@ function parseRoute() {
   const sku = pMatch?.[1] || params.get('product') || params.get('sku');
   const batchId = bMatch?.[1] || params.get('batch');
 
+  if (path.toLowerCase().startsWith('/products')) {
+    activeView = 'products';
+    return;
+  }
+
   if (sku) {
     const found = catalog.find(
       (p) => String(p.id) === sku || p.name.toLowerCase() === decodeURIComponent(sku).toLowerCase()
@@ -76,7 +83,9 @@ function parseRoute() {
     for (const p of catalog) {
       for (const v of p.variants || []) {
         const b = (v.batches || []).find(
-          (bt) => String(bt.id) === batchId || String(bt.batch_no).toLowerCase() === decodeURIComponent(batchId).toLowerCase()
+          (bt) =>
+            String(bt.id) === batchId ||
+            String(bt.batch_no).toLowerCase() === decodeURIComponent(batchId).toLowerCase()
         );
         if (b) {
           selectedProduct = p;
@@ -89,7 +98,154 @@ function parseRoute() {
   }
 }
 
-function renderCatalog() {
+function productCardHtml(p) {
+  const cat = (p.category_name || 'General').split('/')[0].trim();
+  const desc = buildDescription(p);
+  const mrp = p.mrp ?? p.variants?.[0]?.batches?.[0]?.mrp ?? 0;
+  const pack =
+    p.pack ||
+    (p.variants?.[0] ? `${p.variants[0].pack_size_value} ${p.variants[0].pack_size_type}` : 'Standard');
+  return `
+    <article class="tile" data-product-id="${p.id}" style="cursor:pointer; display:flex; flex-direction:column; justify-content:space-between; gap:12px;">
+      <div>
+        <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
+          <div>
+            <div style="font-size:0.7rem; color:var(--muted); font-weight:500;">${cat}</div>
+            <h3 style="margin:2px 0 0; font-size:0.95rem; font-weight:600;">${p.name}</h3>
+          </div>
+          <span class="tabular-nums" style="font-weight:600; font-size:0.95rem;">${formatINR(mrp)}</span>
+        </div>
+        <p style="margin:8px 0 0; font-size:0.78rem; color:var(--muted); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;">
+          ${desc}
+        </p>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; padding-top:10px; border-top:1px solid var(--border); font-size:0.74rem; color:var(--muted);">
+        <span>Pack: <strong style="color:var(--text);">${pack}</strong></span>
+        <span style="color:var(--indigo); font-weight:500;">Verify &amp; Details →</span>
+      </div>
+    </article>
+  `;
+}
+
+function attachProductCardHandlers(root) {
+  root.querySelectorAll('[data-product-id]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const id = card.getAttribute('data-product-id');
+      const found = catalog.find((p) => String(p.id) === id);
+      if (found) {
+        selectedProduct = found;
+        selectedBatch = found.variants?.[0]?.batches?.[0] || null;
+        activeView = 'product';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        render();
+      }
+    });
+  });
+}
+
+function renderHome() {
+  const root = document.getElementById('mainView');
+  if (!root) return;
+
+  const featured = catalog.slice(0, 6);
+
+  root.innerHTML = `
+    <div class="fade-in" style="display:flex; flex-direction:column; gap:22px;">
+      <!-- Brand Hero -->
+      <section class="squircle" style="padding:32px 28px;">
+        <span class="badge">🏅 Odisha's 2nd Oldest AYUSH Company · Est. 1952 · GMP Certified</span>
+        <h1 style="margin:14px 0 10px; font-size:clamp(1.65rem, 3vw, 2.35rem); letter-spacing:-0.025em; line-height:1.18;">
+          Classical Ayurvedic &amp; Healthcare Formulations Since 1952
+        </h1>
+        <p style="margin:0; font-size:0.95rem; color:var(--muted); max-width:700px;">
+          Founded by Late Kaviraj Krishna Chandra Tripathy Sharma, Utkal Chemical Aushadhalaya manufactures
+          authentic Asava-Arishta, Ghrita, Modak, Rasa, and herbal medicines for licensed pharmacies and distributors across India.
+        </p>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:22px;">
+          <button type="button" class="btn btn-primary" id="heroExploreBtn">Explore All ${catalog.length} Products →</button>
+          <button type="button" class="btn" id="heroAboutBtn">Offices &amp; Licensing</button>
+        </div>
+
+        <!-- 4 Rounded Highlight Tiles -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-top:26px;">
+          <div class="tile">
+            <div style="font-size:0.72rem; color:var(--muted);">Heritage</div>
+            <div class="tabular-nums" style="font-size:1.35rem; font-weight:700; margin-top:4px;">Est. 1952</div>
+            <div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">70+ years in Odisha</div>
+          </div>
+          <div class="tile">
+            <div style="font-size:0.72rem; color:var(--muted);">Formulations</div>
+            <div class="tabular-nums" style="font-size:1.35rem; font-weight:700; margin-top:4px;">${catalog.length}+ SKUs</div>
+            <div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">Classical AYUSH range</div>
+          </div>
+          <div class="tile">
+            <div style="font-size:0.72rem; color:var(--muted);">Quality Standard</div>
+            <div style="font-size:1.35rem; font-weight:700; margin-top:4px;">GMP Certified</div>
+            <div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">QR-verified batches</div>
+          </div>
+          <div class="tile">
+            <div style="font-size:0.72rem; color:var(--muted);">Direct Supply</div>
+            <div style="font-size:1.35rem; font-weight:700; margin-top:4px;">2 Offices</div>
+            <div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">Aska &amp; Bhubaneswar</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Featured Formulations Preview -->
+      <section class="squircle">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
+          <div>
+            <h2 style="margin:0; font-size:1.15rem;">Featured Formulations</h2>
+            <p style="margin:2px 0 0; font-size:0.8rem; color:var(--muted);">Selected classical preparations with INR MRP &amp; batch verification</p>
+          </div>
+          <button type="button" class="btn" id="viewAllProductsBtn">View Full Catalog (${catalog.length}) →</button>
+        </div>
+        <div class="catalog-grid">
+          ${featured.map(productCardHtml).join('')}
+        </div>
+      </section>
+
+      <!-- Registered Offices & Contact -->
+      <section class="squircle">
+        <h2 style="margin:0 0 12px; font-size:1.05rem;">Registered Offices &amp; Customer Support</h2>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:14px;">
+          <div class="tile">
+            <div style="font-weight:600; font-size:0.84rem;">Office &amp; Factory</div>
+            <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">Binoba Marg, Aska – 761110, Dist. Ganjam, Odisha, India</div>
+          </div>
+          <div class="tile">
+            <div style="font-weight:600; font-size:0.84rem;">City Office</div>
+            <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">Basera Complex, Dumduma, Bhubaneswar – 751019, Dist. Khurda, Odisha</div>
+          </div>
+          <div class="tile">
+            <div style="font-weight:600; font-size:0.84rem;">Phone &amp; Email</div>
+            <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">06822-273304 / +91 94393 33304<br/>Utkal_chem@yahoo.co.in</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  `;
+
+  document.getElementById('heroExploreBtn')?.addEventListener('click', () => {
+    activeView = 'products';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    render();
+  });
+  document.getElementById('viewAllProductsBtn')?.addEventListener('click', () => {
+    activeView = 'products';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    render();
+  });
+  document.getElementById('heroAboutBtn')?.addEventListener('click', () => {
+    activeView = 'about';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    render();
+  });
+
+  attachProductCardHandlers(root);
+}
+
+function renderProductsPage() {
   const root = document.getElementById('mainView');
   if (!root) return;
 
@@ -113,16 +269,13 @@ function renderCatalog() {
       <section class="squircle">
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:16px; align-items:center;">
           <div>
-            <span class="badge">🏅 GMP Certified · Odisha's 2nd Oldest AYUSH Company (Est. 1952)</span>
-            <h1 style="margin:10px 0 4px; font-size:1.65rem; letter-spacing:-0.02em;">Ayurvedic &amp; Healthcare Product Catalog</h1>
-            <p style="margin:0; font-size:0.875rem; color:var(--muted); max-width:660px;">
-              Browse all ${catalog.length} authentic formulations with verified pack sizes, INR pricing, HSN codes, and QR batch verification.
+            <span class="badge">Product Catalog &amp; Batch Verification</span>
+            <h1 style="margin:10px 0 4px; font-size:1.55rem; letter-spacing:-0.02em;">All Formulations (${filtered.length})</h1>
+            <p style="margin:0; font-size:0.84rem; color:var(--muted);">
+              Click any product to inspect pack sizes, INR pricing, HSN code, and batch verification.
             </p>
           </div>
-          <div style="font-size:0.8rem; color:var(--muted); text-align:right;">
-            <div><strong>Showing ${filtered.length}</strong> of ${catalog.length} products</div>
-            <div>Click any product to verify batch &amp; details</div>
-          </div>
+          <button type="button" class="btn" id="productsBackHomeBtn">← Home</button>
         </div>
 
         <div class="pills">
@@ -136,58 +289,24 @@ function renderCatalog() {
       </section>
 
       <section class="catalog-grid">
-        ${filtered
-          .map((p) => {
-            const cat = (p.category_name || 'General').split('/')[0].trim();
-            const desc = buildDescription(p);
-            const mrp = p.mrp ?? p.variants?.[0]?.batches?.[0]?.mrp ?? 0;
-            const pack = p.pack || (p.variants?.[0] ? `${p.variants[0].pack_size_value} ${p.variants[0].pack_size_type}` : 'Standard');
-            return `
-              <article class="tile" data-product-id="${p.id}" style="cursor:pointer; display:flex; flex-direction:column; justify-content:space-between; gap:12px;">
-                <div>
-                  <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
-                    <div>
-                      <div style="font-size:0.7rem; color:var(--muted); font-weight:500;">${cat}</div>
-                      <h3 style="margin:2px 0 0; font-size:0.95rem; font-weight:600;">${p.name}</h3>
-                    </div>
-                    <span class="tabular-nums" style="font-weight:600; font-size:0.95rem;">${formatINR(mrp)}</span>
-                  </div>
-                  <p style="margin:8px 0 0; font-size:0.78rem; color:var(--muted); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;">
-                    ${desc}
-                  </p>
-                </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; padding-top:10px; border-top:1px solid var(--border); font-size:0.74rem; color:var(--muted);">
-                  <span>Pack: <strong style="color:var(--text);">${pack}</strong></span>
-                  <span style="color:var(--indigo); font-weight:500;">Verify &amp; Details →</span>
-                </div>
-              </article>
-            `;
-          })
-          .join('')}
+        ${filtered.map(productCardHtml).join('')}
       </section>
     </div>
   `;
 
+  document.getElementById('productsBackHomeBtn')?.addEventListener('click', () => {
+    activeView = 'home';
+    render();
+  });
+
   root.querySelectorAll('[data-cat]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeCategory = btn.getAttribute('data-cat') || 'All';
-      renderCatalog();
+      renderProductsPage();
     });
   });
 
-  root.querySelectorAll('[data-product-id]').forEach((card) => {
-    card.addEventListener('click', () => {
-      const id = card.getAttribute('data-product-id');
-      const found = catalog.find((p) => String(p.id) === id);
-      if (found) {
-        selectedProduct = found;
-        selectedBatch = found.variants?.[0]?.batches?.[0] || null;
-        activeView = 'product';
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        render();
-      }
-    });
-  });
+  attachProductCardHandlers(root);
 }
 
 function renderProductDetail() {
@@ -202,8 +321,9 @@ function renderProductDetail() {
 
   root.innerHTML = `
     <div class="fade-in" style="display:flex; flex-direction:column; gap:18px;">
-      <div>
-        <button class="btn" id="backToCatalogBtn">← Back to Catalog</button>
+      <div style="display:flex; gap:10px;">
+        <button class="btn" id="backToProductsBtn">← All Products</button>
+        <button class="btn" id="detailHomeBtn">Home</button>
       </div>
 
       <section class="squircle">
@@ -266,8 +386,12 @@ function renderProductDetail() {
     </div>
   `;
 
-  document.getElementById('backToCatalogBtn')?.addEventListener('click', () => {
-    activeView = 'catalog';
+  document.getElementById('backToProductsBtn')?.addEventListener('click', () => {
+    activeView = 'products';
+    render();
+  });
+  document.getElementById('detailHomeBtn')?.addEventListener('click', () => {
+    activeView = 'home';
     render();
   });
 }
@@ -300,20 +424,99 @@ function renderAbout() {
   `;
 }
 
+function renderSearchDropdown(open) {
+  const dd = document.getElementById('searchDropdown');
+  if (!dd) return;
+  if (!open) {
+    dd.classList.remove('open');
+    return;
+  }
+
+  const q = searchQuery.trim().toLowerCase();
+  const matches = (
+    q
+      ? catalog.filter((p) => {
+          const cat = (p.category_name || '').toLowerCase();
+          return (
+            p.name.toLowerCase().includes(q) ||
+            (p.odia_name && p.odia_name.toLowerCase().includes(q)) ||
+            cat.includes(q) ||
+            String(p.hsn_code || '').includes(q)
+          );
+        })
+      : catalog
+  ).slice(0, 10);
+
+  const headerLabel = q ? `Matching Products (${matches.length})` : 'Popular Formulations';
+
+  dd.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:4px 8px 8px; font-size:0.7rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em;">
+      <span>${headerLabel}</span>
+      <button type="button" id="ddViewAllBtn" style="border:none; background:none; color:var(--indigo); font-size:0.72rem; font-weight:600; cursor:pointer;">View All →</button>
+    </div>
+    ${
+      matches.length === 0
+        ? `<div style="padding:16px 8px; text-align:center; font-size:0.8rem; color:var(--muted);">No products matching "${searchQuery}"</div>`
+        : matches
+            .map((p) => {
+              const cat = (p.category_name || 'Ayurvedic').split('/')[0].trim();
+              const mrp = p.mrp ?? p.variants?.[0]?.batches?.[0]?.mrp ?? 0;
+              const pack = p.pack || (p.variants?.[0] ? `${p.variants[0].pack_size_value} ${p.variants[0].pack_size_type}` : '');
+              return `
+                <div class="search-item" data-dd-id="${p.id}">
+                  <div style="min-width:0;">
+                    <div style="font-size:0.84rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${p.name}</div>
+                    <div style="font-size:0.72rem; color:var(--muted);">${cat}${pack ? ` · ${pack}` : ''}</div>
+                  </div>
+                  <span class="tabular-nums" style="font-size:0.82rem; font-weight:600; shrink:0;">${formatINR(mrp)}</span>
+                </div>
+              `;
+            })
+            .join('')
+    }
+  `;
+
+  dd.classList.add('open');
+
+  document.getElementById('ddViewAllBtn')?.addEventListener('click', () => {
+    dd.classList.remove('open');
+    activeView = 'products';
+    render();
+  });
+
+  dd.querySelectorAll('[data-dd-id]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const id = row.getAttribute('data-dd-id');
+      const found = catalog.find((p) => String(p.id) === id);
+      if (found) {
+        selectedProduct = found;
+        selectedBatch = found.variants?.[0]?.batches?.[0] || null;
+        activeView = 'product';
+        dd.classList.remove('open');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        render();
+      }
+    });
+  });
+}
+
 function render() {
   document.querySelectorAll('[data-nav]').forEach((b) => {
     const target = b.getAttribute('data-nav');
-    b.classList.toggle('active', target === activeView || (activeView === 'product' && target === 'catalog'));
+    b.classList.toggle(
+      'active',
+      target === activeView || (activeView === 'product' && target === 'products')
+    );
   });
   if (activeView === 'product') renderProductDetail();
+  else if (activeView === 'products') renderProductsPage();
   else if (activeView === 'about') renderAbout();
-  else renderCatalog();
+  else renderHome();
 }
 
 async function boot() {
   initTheme();
 
-  // Load fallback first for instant render, then refresh live from mac.faizal.uk
   try {
     const fb = await fetch('/catalog-fallback.json');
     if (fb.ok) catalog = await fb.json();
@@ -335,28 +538,42 @@ async function boot() {
   } catch {}
 
   const searchInput = document.getElementById('catalogSearchInput');
+  const searchContainer = document.getElementById('searchContainer');
+
+  searchInput?.addEventListener('focus', () => renderSearchDropdown(true));
   searchInput?.addEventListener('input', (e) => {
     searchQuery = e.target.value || '';
-    if (activeView !== 'catalog') activeView = 'catalog';
-    renderCatalog();
+    renderSearchDropdown(true);
+    if (activeView === 'products') renderProductsPage();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (searchContainer && !searchContainer.contains(e.target)) {
+      renderSearchDropdown(false);
+    }
   });
 
   window.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       searchInput?.focus();
+      renderSearchDropdown(true);
+    } else if (e.key === 'Escape') {
+      renderSearchDropdown(false);
     }
   });
 
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      activeView = btn.getAttribute('data-nav') || 'catalog';
+      activeView = btn.getAttribute('data-nav') || 'home';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       render();
     });
   });
 
   document.getElementById('brandHomeBtn')?.addEventListener('click', () => {
-    activeView = 'catalog';
+    activeView = 'home';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     render();
   });
 }

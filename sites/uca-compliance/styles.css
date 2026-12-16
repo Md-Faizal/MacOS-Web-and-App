@@ -118,6 +118,46 @@ body {
   padding: 1px 6px;
 }
 
+.search-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 12px;
+  box-shadow: 0 18px 44px -12px rgba(15, 23, 42, 0.22);
+  z-index: 60;
+  max-height: 380px;
+  overflow-y: auto;
+  display: none;
+  animation: fadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dark .search-dropdown {
+  box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.75);
+}
+
+.search-dropdown.open {
+  display: block;
+}
+
+.search-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.search-item:hover {
+  background: var(--surface-muted);
+}
+
 .squircle {
   background: var(--surface);
   border: 1px solid var(--border);
