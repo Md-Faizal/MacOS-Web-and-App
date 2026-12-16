@@ -253,6 +253,45 @@ test('rolling backorders sync, consolidate, track subsequent orders, handle adju
     assert.equal(delRes.statusCode, 200);
     const remainingPending = db.prepare(`SELECT * FROM customer_rolling_items WHERE customer_id = 9 AND status = 'pending'`).all();
     assert.equal(remainingPending.length, 0);
+
+    // Regression: consolidated shortfall orders already fulfilled in history must not be resurrected
+    const oA = responseRecorder();
+    await handlers.createOrder(request({
+      customer_id: 9,
+      order_number: 'ORD-HIST-A',
+      order_date: '2026-09-21',
+      current_stage: 'stage3',
+      status: 'complete',
+      items: [{ product_id: 1, qty: 5, received_quantity: 4, price: 100 }]
+    }), oA);
+    const oB = responseRecorder();
+    await handlers.createOrder(request({
+      customer_id: 9,
+      order_number: 'ORD-HIST-B',
+      order_date: '2026-09-23',
+      current_stage: 'stage3',
+      status: 'complete',
+      items: [{ product_id: 1, qty: 2, received_quantity: 0, price: 100 }]
+    }), oB);
+    const oFulfill = responseRecorder();
+    await handlers.createOrder(request({
+      customer_id: 9,
+      order_number: 'ORD-HIST-C',
+      order_date: '2026-12-11',
+      current_stage: 'stage3',
+      status: 'complete',
+      items: [{ product_id: 1, qty: 2, received_quantity: 2, price: 100 }]
+    }), oFulfill);
+
+    const checkHistRes = responseRecorder();
+    handlers.getCustomerRollingList({ params: { customerId: '9' }, user: { id: 1, role: 'owner' } }, checkHistRes);
+    assert.equal(checkHistRes.body.items.filter(i => i.product_id === 1).length, 0);
+    assert.ok(checkHistRes.body.history.some(i => i.product_id === 1 && i.status === 'completed'));
+
+    // Re-syncing again must not resurrect ORD-HIST-A into pending
+    const checkAgainRes = responseRecorder();
+    handlers.getCustomerRollingList({ params: { customerId: '9' }, user: { id: 1, role: 'owner' } }, checkAgainRes);
+    assert.equal(checkAgainRes.body.items.filter(i => i.product_id === 1).length, 0);
   } finally {
     db.close();
   }

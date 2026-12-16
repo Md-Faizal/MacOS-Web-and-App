@@ -5318,11 +5318,14 @@ class OrdersView {
             e.stopPropagation();
             const oid = link.dataset.orderId;
             const onum = link.dataset.orderNumber;
-            const target = (this.orders || []).find(o =>
-              (oid && String(o.id) === String(oid)) ||
-              (onum && String(o.order_number || '').toLowerCase() === String(onum).toLowerCase())
-            );
-            const resolvedId = target?.id || oid;
+            const ordersList = this.orders || [];
+            const target = (oid ? ordersList.find(o => String(o.id) === String(oid)) : null)
+              || (onum ? ordersList.find(o =>
+                String(o.order_number || '').toLowerCase() === String(onum).toLowerCase()
+                && (!this.selectedCustomerId || String(o.customer_id) === String(this.selectedCustomerId))
+              ) : null)
+              || (onum ? ordersList.find(o => String(o.order_number || '').toLowerCase() === String(onum).toLowerCase()) : null);
+            const resolvedId = oid || target?.id;
             if (resolvedId) {
               closeModal();
               this.viewOrder(resolvedId);

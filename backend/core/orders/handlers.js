@@ -240,6 +240,18 @@ module.exports = function (db) {
           LIMIT 1
         `);
 
+        const findHistoryCoveringStmt = db.prepare(`
+          SELECT id, status, source_order_id, source_order_item_id, source_order_number, notes_history, updated_at
+          FROM customer_rolling_items
+          WHERE customer_id = ?
+            AND status IN ('completed', 'removed', 'adjusted')
+            AND (
+              (product_id IS NOT NULL AND ? IS NOT NULL AND product_id = ? AND (variant_id IS NULL OR ? IS NULL OR variant_id = ?))
+              OR (LOWER(TRIM(product_name)) = LOWER(TRIM(?)) AND LOWER(TRIM(COALESCE(pack_label, ''))) = LOWER(TRIM(?)))
+            )
+          ORDER BY id DESC
+        `);
+
         const insertStmt = db.prepare(`
           INSERT OR IGNORE INTO customer_rolling_items (
             customer_id, product_id, variant_id, product_name, pack_label,
@@ -256,6 +268,32 @@ module.exports = function (db) {
             const packLabel = r.pack_size_value ? `${r.pack_size_value} ${r.pack_size_type || ''}`.trim() : '';
             const defaultReason = receivedQty > 0 ? 'Partial stock availability' : 'Out of stock';
             const reason = (r.plant_notes && String(r.plant_notes).trim()) || defaultReason;
+
+            // Never resurrect an order_item that was already covered by a completed/removed/adjusted rolling item
+            const historyRows = findHistoryCoveringStmt.all(
+              r.customer_id,
+              r.product_id || null,
+              r.product_id || null,
+              r.variant_id || null,
+              r.variant_id || null,
+              r.product_name || 'Product',
+              packLabel
+            );
+            const orderRefTag = `#${r.order_number || r.order_id}`;
+            const alreadyCoveredInHistory = historyRows.some(hr => {
+              if (Number(hr.source_order_item_id) === Number(r.order_item_id)) return true;
+              if (r.order_number && String(hr.source_order_number || '') === String(r.order_number)) return true;
+              const hNotes = parseNotesHistory(hr.notes_history);
+              if (hNotes.some(n => String(n.text || '').includes(orderRefTag))) return true;
+              // If a completed item was from a later order, don't resurrect older shortfalls
+              if (hr.status === 'completed' && hr.source_order_id && Number(r.order_id) < Number(hr.source_order_id)) {
+                return true;
+              }
+              return false;
+            });
+            if (alreadyCoveredInHistory) {
+              continue;
+            }
 
             const existingActive = findActiveStmt.get(
               r.customer_id,
@@ -339,6 +377,54 @@ module.exports = function (db) {
         });
 
         insertAll(missingRows);
+      }
+
+      // Remove any pending rolling items whose source order was already covered by a completed/removed/adjusted item
+      let pendingDupQuery = `
+        SELECT cri.*
+        FROM customer_rolling_items cri
+        WHERE cri.status = 'pending'
+      `;
+      const pendingDupParams = [];
+      if (customerId !== null && customerId !== undefined && customerId !== '') {
+        pendingDupQuery += ' AND cri.customer_id = ?';
+        pendingDupParams.push(customerId);
+      }
+      const pendingRowsToVerify = db.prepare(pendingDupQuery).all(...pendingDupParams);
+      if (pendingRowsToVerify.length > 0) {
+        const findClosedStmt = db.prepare(`
+          SELECT id, status, source_order_id, source_order_number, notes_history
+          FROM customer_rolling_items
+          WHERE customer_id = ?
+            AND id != ?
+            AND status IN ('completed', 'removed', 'adjusted')
+            AND (
+              (product_id IS NOT NULL AND ? IS NOT NULL AND product_id = ? AND (variant_id IS NULL OR ? IS NULL OR variant_id = ?))
+              OR (LOWER(TRIM(product_name)) = LOWER(TRIM(?)) AND LOWER(TRIM(COALESCE(pack_label, ''))) = LOWER(TRIM(?)))
+            )
+        `);
+        for (const pRow of pendingRowsToVerify) {
+          const pRefTag = pRow.source_order_number ? `#${pRow.source_order_number}` : null;
+          if (!pRefTag) continue;
+          const closedMatches = findClosedStmt.all(
+            pRow.customer_id,
+            pRow.id,
+            pRow.product_id || null,
+            pRow.product_id || null,
+            pRow.variant_id || null,
+            pRow.variant_id || null,
+            pRow.product_name || 'Product',
+            pRow.pack_label || ''
+          );
+          const isSuperseded = closedMatches.some(cm => {
+            if (cm.source_order_number && String(cm.source_order_number) === String(pRow.source_order_number)) return true;
+            const cNotes = parseNotesHistory(cm.notes_history);
+            return cNotes.some(n => String(n.text || '').includes(pRefTag));
+          });
+          if (isSuperseded) {
+            db.prepare(`UPDATE customer_rolling_items SET status = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(pRow.id);
+          }
+        }
       }
 
       // Consolidate any existing duplicate active rolling items for the same customer + product + pack
