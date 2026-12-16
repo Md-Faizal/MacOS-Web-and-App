@@ -263,7 +263,7 @@ function renderHome() {
           </div>
           <div class="tile">
             <div style="font-weight:600; font-size:0.84rem;">Phone &amp; Email</div>
-            <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">06822-273304 / +91 94393 33304<br/>Utkal_chem@yahoo.co.in</div>
+            <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">8480476598<br/>Utkal_chem@yahoo.co.in</div>
           </div>
         </div>
       </section>
@@ -464,7 +464,7 @@ function renderAbout() {
         </div>
         <div class="tile">
           <div style="font-weight:600; font-size:0.85rem;">Contact &amp; Support</div>
-          <div style="font-size:0.82rem; color:var(--muted); margin-top:4px;">Phone: 06822-273304 / +91 94393 33304<br/>Email: Utkal_chem@yahoo.co.in</div>
+          <div style="font-size:0.82rem; color:var(--muted); margin-top:4px;">Phone: 8480476598<br/>Email: Utkal_chem@yahoo.co.in</div>
         </div>
       </div>
     </section>

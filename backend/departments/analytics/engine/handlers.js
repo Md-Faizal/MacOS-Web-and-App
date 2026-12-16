@@ -45,7 +45,7 @@ module.exports = function(db) {
     if (!app_settings.company_address_office) app_settings.company_address_office = 'D1, Basera Complex, Dumduma, BBSR - 751019';
     if (!app_settings.company_gstin) app_settings.company_gstin = '21AIDPF4446J1ZL';
     if (!app_settings.company_pan) app_settings.company_pan = 'AIDPF4446J';
-    if (!app_settings.company_phone) app_settings.company_phone = '06822273304 / 943933330';
+    if (!app_settings.company_phone) app_settings.company_phone = '8480476598';
 
     return app_settings;
   }

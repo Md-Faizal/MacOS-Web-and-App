@@ -878,21 +878,21 @@ if (!Array.isArray(dynamicOrigins) || dynamicOrigins.length === 0) {
       id: 'shipping',
       label: 'Warehouse (Cuttack)',
       address: settings.company_address_shipping || 'Beside Sai Hospital Annex, Mirkamalpatna, Mangalabagh, Cuttack - 753001',
-      phone: settings.company_shipping_phone || '7749089400',
+      phone: settings.company_shipping_phone || '8480476598',
       is_default: true
     },
     {
       id: 'factory',
       label: 'Factory (Aska)',
       address: settings.company_address_factory || 'Binaba Marg, Aska, Ganjam, Odisha - 761110',
-      phone: settings.company_phone || '06822273304 / 943933330',
+      phone: settings.company_phone || '8480476598',
       is_default: false
     },
     {
       id: 'office',
       label: 'Office (Bhubaneswar)',
       address: settings.company_address_office || 'D1, Basera Complex, Dumduma, BBSR - 751019',
-      phone: settings.company_phone || '06822273304 / 943933330',
+      phone: settings.company_phone || '8480476598',
       is_default: false
     }
   ];

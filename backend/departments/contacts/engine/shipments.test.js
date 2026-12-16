@@ -37,7 +37,7 @@ test('contacts shipment endpoints: create, list, and public track lookup', async
       recipient_phone: '9437123456',
       recipient_pincode: '761110',
       sender_address: 'Beside Sai Hospital Annex, Mangalabagh, Cuttack - 753001',
-      sender_phone: '7749089400',
+      sender_phone: '8480476598',
       boxes_count: 2,
       invoice_ref: 'INV-2026-089',
       route_note: 'Jagannath Bus / Berhampur Stand'
@@ -91,7 +91,7 @@ test('contacts shipment endpoints: create, list, and public track lookup', async
   assert.equal(publicResData.success, true);
   assert.equal(publicResData.shipment.contact_name, 'Maa Tarini Medical Store');
   assert.equal(publicResData.shipment.recipient_pincode, '761110');
-  assert.equal(publicResData.shipment.sender_phone, '7749089400');
+  assert.equal(publicResData.shipment.sender_phone, '8480476598');
   assert.equal(publicResData.shipment.invoice_ref, 'INV-2026-089');
 
   // Also test lookup by original shipment_uid

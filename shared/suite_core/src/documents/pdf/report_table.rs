@@ -43,7 +43,7 @@ impl Default for ReportCompanyHeader {
             ayush_license_no: "OR-02/AYUR".to_string(),
             gstin: "21AIDPF4446J1ZL".to_string(),
             pan: "AIDPF4446J".to_string(),
-            phone: "06822273304 / 943933330".to_string(),
+            phone: "8480476598".to_string(),
         }
     }
 }

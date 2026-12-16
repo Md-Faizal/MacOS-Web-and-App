@@ -245,7 +245,7 @@ pub fn render_payment_voucher_pdf(data: &PaymentVoucherRenderData) -> Result<Vec
         .app_settings
         .get("company_phone")
         .map(String::as_str)
-        .unwrap_or("06822273304 / 943933330");
+        .unwrap_or("8480476598");
     let comp_gstin = data
         .app_settings
         .get("company_gstin")

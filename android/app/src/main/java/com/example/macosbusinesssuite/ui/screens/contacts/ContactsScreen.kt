@@ -1338,7 +1338,7 @@ fun InfoSection(
 fun printShippingSlip(context: android.content.Context, contact: Contact) {
     val fromName = "UTKAL CHEMICAL AUSHADHALAYA"
     val fromAddress = "Beside Sai Hospital Annex, Mirkamalpatna, Mangalabagh, Cuttack - 753001"
-    val fromPhone = "7749089400"
+    val fromPhone = "8480476598"
 
     val toName = contact.name
     val toAddress = if (!contact.address.isNullOrBlank()) contact.address else "No address provided"

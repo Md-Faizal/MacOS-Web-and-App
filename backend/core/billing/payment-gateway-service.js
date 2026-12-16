@@ -323,7 +323,7 @@ async function getPublicPaymentLinkData(db, linkCode, req = null) {
   const ifsc = getSetting(db, 'bank_ifsc', 'HDFC0000236');
   const bankBranch = getSetting(db, 'bank_branch', 'CUTTACK - ODISHA');
   const accountType = getSetting(db, 'bank_account_type', 'Current / Savings Account');
-  const companyPhone = getSetting(db, 'company_phone', '06822273304 / 943933330');
+  const companyPhone = getSetting(db, 'company_phone', '8480476598');
 
   // UPI Deep Link Specification (NPCI regulatory cap: ₹1,00,000 per txn)
   const UPI_LIMIT = 100000;

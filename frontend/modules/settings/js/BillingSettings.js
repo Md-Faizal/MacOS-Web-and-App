@@ -14,32 +14,32 @@ export class BillingSettingsComponent {
             company_name: 'UTKAL CHEMICAL AUSHADHALAYA',
             company_gstin: '21AIDPF4446J1ZL',
             company_pan: 'AIDPF4446J',
-            company_phone: '06822273304 / 943933330',
+            company_phone: '8480476598',
             company_address_factory: 'Binaba Marg, Aska, Ganjam, Odisha - 761110',
             company_address_office: 'D1, Basera Complex, Dumduma, BBSR - 751019',
             company_address_shipping: 'Beside Sai Hospital Annex, Mirkamalpatna, Mangalabagh, Cuttack - 753001',
-            company_shipping_phone: '7749089400',
+            company_shipping_phone: '8480476598',
             company_shipping_default_sender: 'shipping',
             company_shipping_origins: JSON.stringify([
                 {
                     id: 'shipping',
                     label: 'Warehouse (Cuttack)',
                     address: 'Beside Sai Hospital Annex, Mirkamalpatna, Mangalabagh, Cuttack - 753001',
-                    phone: '7749089400',
+                    phone: '8480476598',
                     is_default: true
                 },
                 {
                     id: 'factory',
                     label: 'Factory (Aska)',
                     address: 'Binaba Marg, Aska, Ganjam, Odisha - 761110',
-                    phone: '06822273304 / 943933330',
+                    phone: '8480476598',
                     is_default: false
                 },
                 {
                     id: 'office',
                     label: 'Office (Bhubaneswar)',
                     address: 'D1, Basera Complex, Dumduma, BBSR - 751019',
-                    phone: '06822273304 / 943933330',
+                    phone: '8480476598',
                     is_default: false
                 }
             ]),
@@ -95,11 +95,11 @@ export class BillingSettingsComponent {
         const companyName = this.settings.company_name || 'UTKAL CHEMICAL AUSHADHALAYA';
         const companyGstin = this.settings.company_gstin || '21AIDPF4446J1ZL';
         const companyPan = this.settings.company_pan || 'AIDPF4446J';
-        const companyPhone = this.settings.company_phone || '06822273304 / 943933330';
+        const companyPhone = this.settings.company_phone || '8480476598';
         const factoryAddr = this.settings.company_address_factory || 'Binaba Marg, Aska, Ganjam, Odisha - 761110';
         const officeAddr = this.settings.company_address_office || 'D1, Basera Complex, Dumduma, BBSR - 751019';
         const shippingAddr = this.settings.company_address_shipping || 'Beside Sai Hospital Annex, Mirkamalpatna, Mangalabagh, Cuttack - 753001';
-        const shippingPhone = this.settings.company_shipping_phone || '7749089400';
+        const shippingPhone = this.settings.company_shipping_phone || '8480476598';
         const defaultSender = this.settings.company_shipping_default_sender || 'shipping';
 
         let shippingOrigins = [];
@@ -326,7 +326,7 @@ export class BillingSettingsComponent {
 
                         <div class="billing-field-group">
                             <label class="billing-label" for="settingCompanyPhone">Contact Phone Number(s)</label>
-                            <input type="text" id="settingCompanyPhone" class="billing-input" value="${this.escapeHtml(companyPhone)}" placeholder="e.g. 06822273304 / 943933330" />
+                            <input type="text" id="settingCompanyPhone" class="billing-input" value="${this.escapeHtml(companyPhone)}" placeholder="e.g. 8480476598" />
                         </div>
 
                         <div class="billing-field-group">
@@ -400,7 +400,7 @@ export class BillingSettingsComponent {
                                     </div>
                                     <div>
                                         <label class="billing-label" style="font-size: 10px; margin-bottom: 3px;">Contact Phone</label>
-                                        <input type="text" class="billing-input origin-phone-input" value="${this.escapeHtml(orig.phone || '')}" placeholder="e.g. 7749089400" />
+                                        <input type="text" class="billing-input origin-phone-input" value="${this.escapeHtml(orig.phone || '')}" placeholder="e.g. 8480476598" />
                                     </div>
                                 </div>
                                 <div>

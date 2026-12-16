@@ -930,14 +930,14 @@ module.exports = function (db) {
           'company_name': 'UTKAL CHEMICAL AUSHADHALAYA',
           'company_gstin': '21AIDPF4446J1ZL',
           'company_pan': 'AIDPF4446J',
-          'company_phone': '06822273304 / 943933330',
+          'company_phone': '8480476598',
           'company_email': 'compliance@utkalchemical.com',
           'company_ayush_license': 'OR-02/AYUR',
           'company_gmp_ref': 'GMP-OD-AYU-2024-08',
           'company_address_factory': 'Binaba Marg, Aska, Ganjam, Odisha - 761110',
           'company_address_office': 'D1, Basera Complex, Dumduma, BBSR - 751019',
           'company_address_shipping': 'Beside Sai Hospital Annex, Mirkamalpatna, Mangalabagh, Cuttack - 753001',
-          'company_shipping_phone': '7749089400',
+          'company_shipping_phone': '8480476598',
           'company_shipping_default_sender': 'origin_cuttack',
           'company_shipping_origins': JSON.stringify([
             {
@@ -945,7 +945,7 @@ module.exports = function (db) {
               label: 'Warehouse (Cuttack)',
               name: 'UTKAL CHEMICAL AUSHADHALAYA',
               address: 'Beside Sai Hospital Annex, Mirkamalpatna, Mangalabagh, Cuttack - 753001',
-              phone: '7749089400',
+              phone: '8480476598',
               is_default: true
             },
             {
@@ -953,7 +953,7 @@ module.exports = function (db) {
               label: 'Factory (Aska)',
               name: 'UTKAL CHEMICAL AUSHADHALAYA',
               address: 'Binaba Marg, Aska, Ganjam, Odisha - 761110',
-              phone: '06822273304 / 943933330',
+              phone: '8480476598',
               is_default: false
             },
             {
@@ -961,7 +961,7 @@ module.exports = function (db) {
               label: 'Office (Bhubaneswar)',
               name: 'UTKAL CHEMICAL AUSHADHALAYA',
               address: 'D1, Basera Complex, Dumduma, BBSR - 751019',
-              phone: '06822273304 / 943933330',
+              phone: '8480476598',
               is_default: false
             }
           ]),

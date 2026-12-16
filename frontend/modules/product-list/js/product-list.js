@@ -3100,7 +3100,7 @@ export class ProductListApp extends AppWindow {
 
               <div style="background: #f8fafc; padding: 12px 14px; border-radius: 8px; border: 1px solid #e2e8f0;">
                 <div style="font-weight: 600; color: #0f172a; margin-bottom: 3px;">📞 Contact Information</div>
-                <div>Mobile: <strong>+91 9439333304</strong></div>
+                <div>Mobile: <strong>8480476598</strong></div>
                 <div>Email: <a href="mailto:utkal_chem@yahoo.co.in" style="color: #0284c7; text-decoration: underline;">utkal_chem@yahoo.co.in</a></div>
                 <div>Web: <a href="https://www.utkalayurveda.com" target="_blank" style="color: #0284c7; text-decoration: underline;">www.utkalayurveda.com</a></div>
               </div>
