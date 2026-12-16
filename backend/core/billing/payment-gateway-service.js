@@ -318,10 +318,10 @@ async function getPublicPaymentLinkData(db, linkCode, req = null) {
   // Banking and Business Coordinates
   const companyName = getSetting(db, 'company_name', 'UTKAL CHEMICAL AUSHADHALAYA');
   const upiId = getSetting(db, 'payment_upi_id', '');
-  const accountHolder = getSetting(db, 'bank_account_holder', 'MD  FAIZAL');
+  const accountHolder = getSetting(db, 'bank_account_holder', '');
   const accountNumber = getSetting(db, 'bank_account_number', '');
   const ifsc = getSetting(db, 'bank_ifsc', '');
-  const bankBranch = getSetting(db, 'bank_branch', 'CUTTACK - ODISHA');
+  const bankBranch = getSetting(db, 'bank_branch', '');
   const accountType = getSetting(db, 'bank_account_type', 'Current / Savings Account');
   const companyPhone = getSetting(db, 'company_phone', '8480476598');
 

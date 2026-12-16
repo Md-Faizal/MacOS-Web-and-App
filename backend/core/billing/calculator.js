@@ -738,13 +738,13 @@ function calculateCustomerStatement(db, customerIdOrToken, user = null, options 
 
   const bankDefaults = {
     payment_upi_id: '',
-    bank_account_holder: 'MD  FAIZAL',
+    bank_account_holder: '',
     bank_account_number: '',
     bank_ifsc: '',
-    bank_branch: 'CUTTACK - ODISHA',
-    bank_mmid: '9240072',
-    bank_show_mmid: 'true',
-    bank_account_type: 'Savings Account'
+    bank_branch: '',
+    bank_mmid: '',
+    bank_show_mmid: 'false',
+    bank_account_type: ''
   };
 
   const bank = {

@@ -349,7 +349,7 @@
     }
 
     // Banking Coordinates
-    if (bankHolderEl) bankHolderEl.textContent = data.banking?.account_holder || 'MD FAIZAL';
+    if (bankHolderEl) bankHolderEl.textContent = data.banking?.account_holder || '';
     if (bankBranchEl) bankBranchEl.textContent = data.banking?.bank_branch || '';
     if (bankAccNoEl) bankAccNoEl.textContent = data.banking?.account_number || '';
     if (bankIfscEl) bankIfscEl.textContent = data.banking?.ifsc || '';
