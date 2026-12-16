@@ -588,8 +588,8 @@ fn test_native_invoice_pdf_generation() {
         customer_id: None,
         i_customer_id: None,
         bank_account_holder: Some("MD FAIZAL".to_string()),
-        bank_account_number: Some("50100673684509".to_string()),
-        bank_ifsc: Some("HDFC0000236".to_string()),
+        bank_account_number: Some("12345678901234".to_string()),
+        bank_ifsc: Some("TEST0000123".to_string()),
         bank_branch: Some("CUTTACK - ODISHA".to_string()),
     };
 
@@ -643,7 +643,7 @@ fn test_native_invoice_pdf_generation() {
     assert!(long_pdf_str.contains("Grand Total"));
     assert!(long_pdf_str.contains("BANK TRANSFER DETAILS"));
     assert!(long_pdf_str.contains("CUSTOMER PORTAL"));
-    assert!(long_pdf_str.contains("UPI: 7749089400@hdfc"));
+    assert!(long_pdf_str.contains("UPI: "));
     assert!(long_pdf_str.contains("(01) Tj"));
     assert!(long_pdf_str.contains("(02) Tj"));
 }
@@ -877,7 +877,7 @@ fn test_payment_voucher_and_credit_note_generation() {
         customer_phone: "9437112233".to_string(),
         customer_address: "Court Road, Aska, Ganjam".to_string(),
         amount: 8750.50,
-        payment_method: "UPI (HDFC Bank)".to_string(),
+        payment_method: "UPI (Test Bank)".to_string(),
         linked_invoice_no: Some("GST-260012".to_string()),
         linked_invoice_amount: Some(8750.50),
         current_outstanding_due: Some(0.0),
@@ -905,7 +905,7 @@ fn test_payment_voucher_and_credit_note_generation() {
     assert!(pdf_str.contains("PAY-260042"));
     assert!(pdf_str.contains("Mahaveer Medical Hall"));
     assert!(pdf_str.contains("UPI"));
-    assert!(pdf_str.contains("HDFC BANK"));
+    assert!(pdf_str.contains("TEST BANK"));
     assert!(pdf_str.contains("Bill #GST-260012 \\(Rs. 8,750.50\\)"));
     assert!(pdf_str.contains("SETTLED"));
     assert!(pdf_str.contains("CUSTOMER / RECEIVER SIGNATURE"));

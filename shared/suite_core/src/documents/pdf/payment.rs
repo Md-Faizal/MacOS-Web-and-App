@@ -187,7 +187,7 @@ fn make_payment_uri(data: &PaymentVoucherRenderData, due_amt: f64) -> String {
         .get("payment_upi_id")
         .cloned()
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "7749089400@hdfc".to_string());
+        .unwrap_or_default();
     let comp_name = settings
         .get("company_name")
         .map(String::as_str)
@@ -1388,7 +1388,7 @@ pub mod tests {
     #[test]
     fn test_payment_untruncated_allocation_and_due_bills_qr() {
         let mut app_settings = HashMap::new();
-        app_settings.insert("payment_upi_id".to_string(), "7749089400@hdfc".to_string());
+        app_settings.insert("payment_upi_id".to_string(), String::new());
         app_settings.insert("portal_base_url".to_string(), "https://mac.faizal.uk".to_string());
 
         let due_bills = vec![

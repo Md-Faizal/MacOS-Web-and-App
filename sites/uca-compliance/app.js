@@ -1,3 +1,5 @@
+import { PRODUCT_DESCRIPTIONS } from './product-descriptions.js?v=1';
+
 const LIVE_CATALOG_API = 'https://mac.faizal.uk/api/products/public/catalog';
 
 let catalog = [];
@@ -8,6 +10,10 @@ let selectedProduct = null;
 let selectedBatch = null;
 
 function buildDescription(product) {
+  const key = String(product.name || '').trim().toUpperCase();
+  if (PRODUCT_DESCRIPTIONS[key]) {
+    return PRODUCT_DESCRIPTIONS[key];
+  }
   if (product.description && String(product.description).trim()) {
     return product.description.trim();
   }

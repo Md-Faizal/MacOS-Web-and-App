@@ -223,7 +223,7 @@ fn default_estimate_duplex() -> bool {
 }
 
 fn default_upi_id() -> String {
-    "7749089400@hdfc".to_string()
+    String::new()
 }
 
 fn default_portal_url() -> String {
@@ -906,13 +906,13 @@ fn render_duplex_back_page(
         .get("bank_account_number")
         .map(String::as_str)
         .or(data.bank_account_number.as_deref())
-        .unwrap_or("50100673684509");
+        .unwrap_or("");
     let ifsc_code = data
         .app_settings
         .get("bank_ifsc")
         .map(String::as_str)
         .or(data.bank_ifsc.as_deref())
-        .unwrap_or("HDFC0000236");
+        .unwrap_or("");
     let branch = data
         .app_settings
         .get("bank_branch")

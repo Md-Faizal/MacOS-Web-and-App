@@ -317,10 +317,10 @@ async function getPublicPaymentLinkData(db, linkCode, req = null) {
 
   // Banking and Business Coordinates
   const companyName = getSetting(db, 'company_name', 'UTKAL CHEMICAL AUSHADHALAYA');
-  const upiId = getSetting(db, 'payment_upi_id', '7749089400@hdfc');
+  const upiId = getSetting(db, 'payment_upi_id', '');
   const accountHolder = getSetting(db, 'bank_account_holder', 'MD  FAIZAL');
-  const accountNumber = getSetting(db, 'bank_account_number', '50100673684509');
-  const ifsc = getSetting(db, 'bank_ifsc', 'HDFC0000236');
+  const accountNumber = getSetting(db, 'bank_account_number', '');
+  const ifsc = getSetting(db, 'bank_ifsc', '');
   const bankBranch = getSetting(db, 'bank_branch', 'CUTTACK - ODISHA');
   const accountType = getSetting(db, 'bank_account_type', 'Current / Savings Account');
   const companyPhone = getSetting(db, 'company_phone', '8480476598');
@@ -931,7 +931,7 @@ function settlePaymentLink(db, linkId, {
       const companyName = getSetting(db, 'company_name', 'UTKAL CHEMICAL AUSHADHALAYA');
       const companyGstin = getSetting(db, 'company_gstin', '21AIDPF4446J1ZL');
       const companyPan = getSetting(db, 'company_pan', 'AIDPF4446J');
-      const upiId = getSetting(db, 'payment_upi_id', '7749089400@hdfc');
+      const upiId = getSetting(db, 'payment_upi_id', '');
 
       const amount = Number(link.claimed_amount || link.amount);
       const utrStr = link.claimed_utr || `PL - ${ link.link_code } `;

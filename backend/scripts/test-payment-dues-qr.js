@@ -60,7 +60,7 @@ async function run() {
       company_name: 'UTKAL CHEMICAL AUSHADHALAYA',
       company_gstin: '21AIDPF4446J1ZL',
       company_pan: 'AIDPF4446J',
-      payment_upi_id: '7749089400@hdfc',
+      payment_upi_id: '',
       portal_base_url: 'https://mac.faizal.uk',
       invoice_auto_sign_disclaimer: 'true'
     }

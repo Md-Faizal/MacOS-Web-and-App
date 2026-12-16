@@ -350,10 +350,10 @@
 
     // Banking Coordinates
     if (bankHolderEl) bankHolderEl.textContent = data.banking?.account_holder || 'MD FAIZAL';
-    if (bankBranchEl) bankBranchEl.textContent = data.banking?.bank_branch || 'HDFC Bank - Cuttack';
-    if (bankAccNoEl) bankAccNoEl.textContent = data.banking?.account_number || '50100673684509';
-    if (bankIfscEl) bankIfscEl.textContent = data.banking?.ifsc || 'HDFC0000236';
-    if (bankUpiEl) bankUpiEl.textContent = data.banking?.upi_id || '7749089400@hdfc';
+    if (bankBranchEl) bankBranchEl.textContent = data.banking?.bank_branch || '';
+    if (bankAccNoEl) bankAccNoEl.textContent = data.banking?.account_number || '';
+    if (bankIfscEl) bankIfscEl.textContent = data.banking?.ifsc || '';
+    if (bankUpiEl) bankUpiEl.textContent = data.banking?.upi_id || '';
 
     // Multi-Tranche Rendering (> ₹1 Lakh)
     if (trancheSection && tranchePills) {

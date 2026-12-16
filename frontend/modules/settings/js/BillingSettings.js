@@ -48,11 +48,11 @@ export class BillingSettingsComponent {
             invoice_authority_sign_no_qr: 'false',
             document_use_proprietor_signature: 'true',
             payment_qr_image: '',
-            payment_upi_id: '7749089400@hdfc',
+            payment_upi_id: '',
             portal_base_url: 'https://mac.faizal.uk',
             bank_account_holder: 'MD  FAIZAL',
-            bank_account_number: '50100673684509',
-            bank_ifsc: 'HDFC0000236',
+            bank_account_number: '',
+            bank_ifsc: '',
             bank_branch: 'CUTTACK - ODISHA',
             bank_mmid: '9240072',
             bank_show_mmid: 'true',
@@ -478,12 +478,12 @@ export class BillingSettingsComponent {
 
                         <div class="billing-field-group">
                             <label class="billing-label" for="settingBankNumber">Account Number</label>
-                            <input type="text" id="settingBankNumber" class="billing-input" value="${this.escapeHtml(this.settings.bank_account_number || '50100673684509')}" placeholder="e.g. 50100673684509" />
+                            <input type="text" id="settingBankNumber" class="billing-input" value="${this.escapeHtml(this.settings.bank_account_number || '')}" placeholder="e.g. 12345678901234" />
                         </div>
 
                         <div class="billing-field-group">
                             <label class="billing-label" for="settingBankIfsc">IFSC Code</label>
-                            <input type="text" id="settingBankIfsc" class="billing-input" value="${this.escapeHtml(this.settings.bank_ifsc || 'HDFC0000236')}" placeholder="e.g. HDFC0000236" style="text-transform: uppercase;" />
+                            <input type="text" id="settingBankIfsc" class="billing-input" value="${this.escapeHtml(this.settings.bank_ifsc || '')}" placeholder="e.g. BANK0000123" style="text-transform: uppercase;" />
                         </div>
 
                         <div class="billing-field-group">
@@ -558,7 +558,7 @@ export class BillingSettingsComponent {
                     <div style="display: flex; flex-direction: column; gap: 14px;">
                         <div class="billing-field-group">
                             <label class="billing-label" for="settingUpiId">UPI VPA ID (Auto-generates high-definition vector QR)</label>
-                            <input type="text" id="settingUpiId" class="billing-input" value="${this.escapeHtml(this.settings.payment_upi_id || '7749089400@hdfc')}" placeholder="e.g. 7749089400@hdfc" />
+                            <input type="text" id="settingUpiId" class="billing-input" value="${this.escapeHtml(this.settings.payment_upi_id || '')}" placeholder="e.g. yourname@bank" />
                         </div>
 
                         <div class="billing-field-group">
@@ -622,11 +622,11 @@ export class BillingSettingsComponent {
                                 </tr>
                                 <tr>
                                     <td>Account Number:</td>
-                                    <td id="previewNumber">${this.escapeHtml(this.settings.bank_account_number || '50100673684509')}</td>
+                                    <td id="previewNumber">${this.escapeHtml(this.settings.bank_account_number || '')}</td>
                                 </tr>
                                 <tr>
                                     <td>IFSC Code:</td>
-                                    <td id="previewIfsc">${this.escapeHtml((this.settings.bank_ifsc || 'HDFC0000236').toUpperCase())}</td>
+                                    <td id="previewIfsc">${this.escapeHtml((this.settings.bank_ifsc || '').toUpperCase())}</td>
                                 </tr>
                                 <tr>
                                     <td>Branch:</td>
@@ -642,7 +642,7 @@ export class BillingSettingsComponent {
                                 </tr>
                                 <tr>
                                     <td>Payment UPI:</td>
-                                    <td id="previewUpi">${this.escapeHtml(this.settings.payment_upi_id || '7749089400@hdfc')}</td>
+                                    <td id="previewUpi">${this.escapeHtml(this.settings.payment_upi_id || '')}</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -1164,12 +1164,12 @@ export class BillingSettingsComponent {
         const gstinVal = (this.container.querySelector('#settingCompanyGstin')?.value || '21AIDPF4446J1ZL').toUpperCase();
         const panVal = (this.container.querySelector('#settingCompanyPan')?.value || 'AIDPF4446J').toUpperCase();
         const holderVal = this.container.querySelector('#settingBankHolder')?.value || 'MD  FAIZAL';
-        const numberVal = this.container.querySelector('#settingBankNumber')?.value || '50100673684509';
-        const ifscVal = (this.container.querySelector('#settingBankIfsc')?.value || 'HDFC0000236').toUpperCase();
+        const numberVal = this.container.querySelector('#settingBankNumber')?.value || '';
+        const ifscVal = (this.container.querySelector('#settingBankIfsc')?.value || '').toUpperCase();
         const branchVal = this.container.querySelector('#settingBankBranch')?.value || 'CUTTACK - ODISHA';
         const mmidVal = this.container.querySelector('#settingBankMmid')?.value || '9240072';
         const typeVal = this.container.querySelector('#settingBankType')?.value || 'Savings Account';
-        const upiVal = this.container.querySelector('#settingUpiId')?.value || '7749089400@hdfc';
+        const upiVal = this.container.querySelector('#settingUpiId')?.value || '';
 
         if (compNameEl) compNameEl.textContent = compNameVal;
         if (gstinPanEl) gstinPanEl.textContent = `${gstinVal} / ${panVal}`;

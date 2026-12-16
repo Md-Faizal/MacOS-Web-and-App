@@ -108,10 +108,10 @@ function getDemoLedger() {
     orders: demoOrders,
     bank_details: {
       company_name: 'Utkal Chemical Aushadhalaya',
-      upi_id: '7749089400@hdfc',
+      upi_id: '',
       account_holder: 'MD FAIZAL',
-      account_number: '50100673684509',
-      ifsc: 'HDFC0000236',
+      account_number: '',
+      ifsc: '',
       branch: 'CUTTACK - ODISHA',
       account_type: 'Current Account'
     },
@@ -232,7 +232,7 @@ function getDemoPaymentLink(code) {
   const cleanCode = String(code || 'DEMO2026');
   const confirmed = demoConfirmedCodes.get(cleanCode) || null;
   const amount = 142500;
-  const upiId = '7749089400@hdfc';
+  const upiId = '';
   const company = 'Utkal Chemical Aushadhalaya';
 
   const t1Uri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(company)}&am=100000.00&cu=INR&tn=${encodeURIComponent(`PAY-${cleanCode}-P1`)}`;
@@ -257,8 +257,8 @@ function getDemoPaymentLink(code) {
     ],
     bank_details: {
       account_holder: 'MD FAIZAL',
-      account_number: '50100673684509',
-      ifsc: 'HDFC0000236',
+      account_number: '',
+      ifsc: '',
       branch: 'CUTTACK - ODISHA',
       upi_id: upiId,
       account_type: 'Current Account'
