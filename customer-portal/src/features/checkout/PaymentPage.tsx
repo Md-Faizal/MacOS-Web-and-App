@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { PaymentLinkResponse } from '../../shared/api/types';
+import { BankDetails, PaymentLinkResponse } from '../../shared/api/types';
 import { portalApi } from '../../shared/api/portalApi';
 import { formatINR } from '../../shared/ui/format';
 import { AnimatedNumber } from '../../shared/ui/AnimatedNumber';
@@ -27,6 +27,7 @@ declare global {
 
 interface PaymentPageProps {
   paymentLink: PaymentLinkResponse | null;
+  bankDetails?: BankDetails;
   fallbackAmount?: number;
   customerName?: string;
   onConfirmed?: () => void;
@@ -36,6 +37,7 @@ type PayMethod = 'upi' | 'bank' | 'aggregator';
 
 export const PaymentPage: React.FC<PaymentPageProps> = ({
   paymentLink,
+  bankDetails,
   fallbackAmount = 0,
   customerName = 'Customer',
   onConfirmed,
@@ -53,11 +55,15 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({
   const [confirmedInfo, setConfirmedInfo] = useState(paymentLink?.confirmation || null);
   const [error, setError] = useState<string | null>(null);
 
+  const bank: BankDetails = paymentLink?.bank_details || bankDetails || {};
+  const upiId = bank.upi_id || '';
+  const companyName = bank.company_name || paymentLink?.company_name || 'Utkal Chemical Aushadhalaya';
+
   const payableAmount = paymentLink ? paymentLink.amount : customAmount;
   const tranches = useMemo(() => {
     if (paymentLink?.tranches?.length) return paymentLink.tranches;
-    // Generate dynamic UPI payload if paying directly from ledger balance
-    const upiId = '7749089400@hdfc';
+    if (!upiId) return [];
+    // Generate dynamic UPI payload using live MacOS bank/UPI settings
     const amt = Math.max(0, payableAmount);
     const limit = 100000;
     const count = Math.max(1, Math.ceil(amt / limit));
@@ -67,7 +73,7 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({
       const partAmt = Math.min(rem, limit);
       const note = `UCA-LEDGER-P${i}`;
       const uri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
-        'Utkal Chemical Aushadhalaya'
+        companyName
       )}&am=${partAmt.toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;
       list.push({
         part: i,
@@ -80,16 +86,9 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({
       rem = Math.max(0, rem - partAmt);
     }
     return list;
-  }, [paymentLink, payableAmount]);
+  }, [paymentLink, payableAmount, upiId, companyName]);
 
   const activeTranche = tranches[activeTrancheIdx] || tranches[0];
-  const bank = paymentLink?.bank_details || {
-    account_holder: 'MD FAIZAL',
-    account_number: '50100673684509',
-    ifsc: 'HDFC0000236',
-    branch: 'CUTTACK - ODISHA',
-    upi_id: '7749089400@hdfc',
-  };
 
   const copyText = async (label: string, value?: string) => {
     if (!value) return;
@@ -375,26 +374,32 @@ export const PaymentPage: React.FC<PaymentPageProps> = ({
                     </div>
                   )}
 
-                  <div className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-white p-6 text-center dark:border-white/10 dark:bg-white/[0.03]">
-                    <img
-                      src={activeTranche.qr_data_url}
-                      alt="UPI Payment QR"
-                      className="h-44 w-44 rounded-xl bg-white p-2 shadow-xs"
-                    />
-                    <div className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">
-                      Scan to pay <AnimatedNumber value={activeTranche.amount} />
+                  {activeTranche ? (
+                    <div className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-white p-6 text-center dark:border-white/10 dark:bg-white/[0.03]">
+                      <img
+                        src={activeTranche.qr_data_url}
+                        alt="UPI Payment QR"
+                        className="h-44 w-44 rounded-xl bg-white p-2 shadow-xs"
+                      />
+                      <div className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">
+                        Scan to pay <AnimatedNumber value={activeTranche.amount} />
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        GPay, PhonePe, Paytm, or BHIM · VPA: {bank.upi_id}
+                      </p>
+                      <a
+                        href={activeTranche.upi_uri}
+                        className="mt-4 inline-flex items-center gap-2 rounded-full bg-slate-900 px-5 py-2.5 text-xs font-medium text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-950"
+                      >
+                        <span>Open UPI App</span>
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      GPay, PhonePe, Paytm, or BHIM · VPA: {bank.upi_id}
-                    </p>
-                    <a
-                      href={activeTranche.upi_uri}
-                      className="mt-4 inline-flex items-center gap-2 rounded-full bg-slate-900 px-5 py-2.5 text-xs font-medium text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-950"
-                    >
-                      <span>Open UPI App</span>
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  </div>
+                  ) : (
+                    <div className="accent-tile p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                      UPI VPA is not configured in MacOS Settings yet. Please use Bank Transfer or contact support.
+                    </div>
+                  )}
                 </div>
               )}
 

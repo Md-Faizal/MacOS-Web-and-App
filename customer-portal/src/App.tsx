@@ -256,6 +256,7 @@ const PortalAppInner: React.FC = () => {
           <div key="page-pay" className="animate-page-in">
             <PaymentPage
               paymentLink={paymentLink}
+              bankDetails={ledger?.bank_details}
               fallbackAmount={payAmountOverride || outstandingAmount}
               customerName={ledger?.customer.name}
               onConfirmed={() => loadSessionData(session)}
