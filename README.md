@@ -7,6 +7,36 @@ A MacOS-inspired desktop experience built for the web. This project combines:
 - SQLite-based billing/ERP-style modules and an AI assistant
 - PM2-driven production deployment (local + VM)
 
+## Monorepo Structure
+
+```text
+apps/
+  web-desktop/          Vanilla HTML/CSS/JS macOS web desktop (Vite)
+  zentra/               React 19 + TypeScript analytics & ERP dashboard
+  customer-portal/      React 19 + TypeScript unified customer portal
+  android/              Kotlin + Jetpack Compose POS app (Gradle)
+  uca-compliance-site/  Static marketing/compliance site
+
+services/
+  api/                  Shared Express + SQLite backend API
+    core/               Business logic, database manager, calculations
+    departments/        Business domain routers & engines
+    shell-macos/        macOS-web-shell-only routes (desktop, wallpaper-content)
+    main/               Server entrypoint (macos-api-server.js)
+  portal-gateway/       Rust (Axum) edge/BFF gateway for customer portal
+
+packages/
+  suite-core/           Rust + WASM compute crate
+  assets/               Shared static & brand assets
+
+infra/
+  deploy/               Deployment scripts & nginx configs (ubuntu, windows, android)
+  scripts/              Container startup script (start-container.sh)
+
+tools/                  Handbook builder, healthchecks, seeders, parity tests
+docs/                   AI routing index, engineering handbook, specs
+```
+
 ## Engineering Handbook
 
 Start with [the AI documentation index](docs/AI-INDEX.md) for concise source routing, or browse the [handbook source](docs/handbook/README.md). Build the illustrated HTML handbook, dependency inventory, master PDF, and focused PDF volumes with `npm run docs:build`.

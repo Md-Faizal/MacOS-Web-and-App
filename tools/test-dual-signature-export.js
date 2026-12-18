@@ -1,6 +1,6 @@
 const path = require('path');
 const fs = require('fs');
-const SuiteCoreBridge = require('../frontend/shared/suite_core_bridge.js');
+const SuiteCoreBridge = require('../apps/web-desktop/shared/suite_core_bridge.js');
 
 async function testSignatureModes() {
   console.log('========================================================================');

@@ -14,7 +14,7 @@ module.exports = {
     // ===== UNIFIED MACOS SERVER (API + FRONTEND) =====
     {
       name: 'macos-server',
-      script: 'backend/main/macos-api-server.js',
+      script: 'services/api/main/macos-api-server.js',
       cwd: './',
       autorestart: true,
       max_memory_restart: '768M',

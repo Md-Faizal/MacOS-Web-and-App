@@ -10,11 +10,11 @@ on:
       - 'tools/docs/**'
       - 'package.json'
       - 'package-lock.json'
-      - 'zentra-analytics-dashboard/package.json'
-      - 'zentra-analytics-dashboard/package-lock.json'
-      - 'android/gradle/libs.versions.toml'
-      - 'shared/suite_core/Cargo.toml'
-      - 'shared/suite_core/Cargo.lock'
+      - 'apps/zentra/package.json'
+      - 'apps/zentra/package-lock.json'
+      - 'apps/android/gradle/libs.versions.toml'
+      - 'packages/suite-core/Cargo.toml'
+      - 'packages/suite-core/Cargo.lock'
       - '.github/workflows/build-documentation.yml'
   pull_request:
     paths:
@@ -24,11 +24,11 @@ on:
       - 'tools/docs/**'
       - 'package.json'
       - 'package-lock.json'
-      - 'zentra-analytics-dashboard/package.json'
-      - 'zentra-analytics-dashboard/package-lock.json'
-      - 'android/gradle/libs.versions.toml'
-      - 'shared/suite_core/Cargo.toml'
-      - 'shared/suite_core/Cargo.lock'
+      - 'apps/zentra/package.json'
+      - 'apps/zentra/package-lock.json'
+      - 'apps/android/gradle/libs.versions.toml'
+      - 'packages/suite-core/Cargo.toml'
+      - 'packages/suite-core/Cargo.lock'
       - '.github/workflows/build-documentation.yml'
   workflow_dispatch:
 

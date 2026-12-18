@@ -99,7 +99,7 @@ def main():
     gen_script = f"""
     const path = require('path');
     const fs = require('fs');
-    const bridge = require(path.resolve('{root_dir.replace('\\', '/')}', 'frontend/shared/suite_core_bridge.js'));
+    const bridge = require(path.resolve('{root_dir.replace('\\', '/')}', 'apps/web-desktop/shared/suite_core_bridge.js'));
     const payload = JSON.parse(fs.readFileSync(path.resolve('{payload_file.replace('\\', '/')}'), 'utf8'));
 
     const pdfRes = bridge.renderLetterheadPdf(payload);

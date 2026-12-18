@@ -31,8 +31,8 @@ RUN npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtim
 
 # Copy frontend & source code needed for Vite build
 COPY vite.config.js ./
-COPY frontend/ ./frontend/
-COPY backend/ ./backend/
+COPY apps/web-desktop/ ./apps/web-desktop/
+COPY services/api/ ./services/api/
 
 # Build static distribution bundles into dist/
 RUN npm run build
@@ -76,21 +76,21 @@ RUN (pip3 install --no-cache-dir --break-system-packages -r /tmp/requirements.tx
     && rm -f /tmp/requirements.txt
 
 # Create required mount point directories before copying app files
-RUN mkdir -p database database/backups CloudStorage Wallpapers backend/uploads logs \
+RUN mkdir -p database database/backups CloudStorage Wallpapers services/api/uploads logs \
     storage/wallpapers/builtin storage/wallpapers/marketplace storage/wallpapers/custom storage/temp_uploads storage/android-updates/archive tools \
     && chown -R node:node /app \
-    && chmod -R 777 storage logs backend/uploads CloudStorage Wallpapers 2>/dev/null || true
+    && chmod -R 777 storage logs services/api/uploads CloudStorage Wallpapers 2>/dev/null || true
 
 # Copy files directly with node:node ownership to prevent layer duplication and save disk space
 COPY --chown=node:node --from=builder /app/node_modules ./node_modules
 COPY --chown=node:node --from=builder /app/dist ./dist
-COPY --chown=node:node scripts/start-container.sh ./scripts/start-container.sh
+COPY --chown=node:node infra/scripts/start-container.sh ./infra/scripts/start-container.sh
 COPY --chown=node:node package.json ./
-COPY --chown=node:node backend/ ./backend/
-COPY --chown=node:node frontend/ ./frontend/
+COPY --chown=node:node services/api/ ./services/api/
+COPY --chown=node:node apps/web-desktop/ ./apps/web-desktop/
 COPY --chown=node:node tools/ ./tools/
 
-RUN chmod +x ./scripts/start-container.sh ./bin/portal-gateway 2>/dev/null || true
+RUN chmod +x ./infra/scripts/start-container.sh ./bin/portal-gateway 2>/dev/null || true
 
 # Switch to non-root user for security
 USER node
@@ -102,4 +102,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 EXPOSE 3001 3005
 
 ENTRYPOINT ["sh", "-c", "if [ -x /usr/bin/dumb-init ]; then exec /usr/bin/dumb-init -- \"$@\"; else exec \"$@\"; fi", "--"]
-CMD ["sh", "scripts/start-container.sh"]
+CMD ["sh", "infra/scripts/start-container.sh"]

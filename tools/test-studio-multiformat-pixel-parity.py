@@ -99,9 +99,9 @@ def run_suite():
     node_cmd = [
         "node", "-e",
         """
-        const b = require('./frontend/shared/suite_core_bridge.js');
+        const b = require('./apps/web-desktop/shared/suite_core_bridge.js');
         const fs = require('fs');
-        const h = fs.readFileSync('frontend/assets/uca-letterhead-header.jpg').toString('base64');
+        const h = fs.readFileSync('apps/web-desktop/assets/uca-letterhead-header.jpg').toString('base64');
         const payload = JSON.parse(process.argv[1]);
         payload.header_image_base64 = h;
         payload.paragraphs = payload.content_json?.pages?.[0]?.paragraphs || [];

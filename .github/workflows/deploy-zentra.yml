@@ -2,7 +2,7 @@ name: 🎯 Deploy — Zentra Dashboard
 
 # ──────────────────────────────────────────────────────────────
 # Triggers:
-#   • Auto: push to main touching zentra-analytics-dashboard/**
+#   • Auto: push to main touching apps/zentra/**
 #   • Manual: workflow_dispatch with dry-run option
 #   • Called: workflow_call from deploy-all.yml
 #
@@ -14,7 +14,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'zentra-analytics-dashboard/**'
+      - 'apps/zentra/**'
 
   workflow_dispatch:
     inputs:
@@ -54,23 +54,23 @@ jobs:
         with:
           node-version: 22
           cache: 'npm'
-          cache-dependency-path: zentra-analytics-dashboard/package-lock.json
+          cache-dependency-path: apps/zentra/package-lock.json
 
       - name: 📦 Install Zentra Dependencies
-        run: npm ci --prefix zentra-analytics-dashboard
+        run: npm ci --prefix apps/zentra
 
       - name: 🔍 TypeScript Check
-        run: npm run lint --prefix zentra-analytics-dashboard
+        run: npm run lint --prefix apps/zentra
 
       - name: 🏗️ Build Zentra Dashboard
         env:
           VITE_API_BASE_URL: https://erp.faizal.uk
           APP_URL: https://erp.faizal.uk
         run: |
-          echo "VITE_API_BASE_URL=https://erp.faizal.uk" > zentra-analytics-dashboard/.env.production
-          echo "APP_URL=https://erp.faizal.uk" >> zentra-analytics-dashboard/.env.production
-          npm run build --prefix zentra-analytics-dashboard
-          echo "✅ Zentra built — $(du -sh zentra-analytics-dashboard/dist | cut -f1) dist"
+          echo "VITE_API_BASE_URL=https://erp.faizal.uk" > apps/zentra/.env.production
+          echo "APP_URL=https://erp.faizal.uk" >> apps/zentra/.env.production
+          npm run build --prefix apps/zentra
+          echo "✅ Zentra built — $(du -sh apps/zentra/dist | cut -f1) dist"
 
       - name: 🔍 Check Secrets Configuration
         if: ${{ !inputs.dry_run }}
@@ -90,7 +90,7 @@ jobs:
         if: ${{ inputs.dry_run }}
         run: |
           echo "🔍 DRY RUN: Zentra build passed. No files deployed."
-          ls -lh zentra-analytics-dashboard/dist/
+          ls -lh apps/zentra/dist/
           exit 0
 
       - name: 🔌 Setup SSH
@@ -176,27 +176,27 @@ jobs:
           echo "======================================================"
           echo "🎯 Zentra Dashboard Deployment — Primary VM 1"
           echo "   Host : ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}"
-          echo "   Path : $TARGET_DIR/zentra-analytics-dashboard/dist/"
+          echo "   Path : $TARGET_DIR/apps/zentra/dist/"
           echo "   Time : $TIMESTAMP"
           echo "======================================================"
 
           # Ensure target directory exists on VM 1 and erp.faizal.uk vhost is enabled
           ssh production "
-            mkdir -p $TARGET_DIR/zentra-analytics-dashboard/dist
-            sudo chown -R \$(id -u):\$(id -g) $TARGET_DIR/zentra-analytics-dashboard 2>/dev/null || true
-            chmod -R u+rwX $TARGET_DIR/zentra-analytics-dashboard 2>/dev/null || true
-            if [ ! -f /etc/nginx/sites-enabled/erp.faizal.uk ] && [ -f $TARGET_DIR/deploy/ubuntu/setup-erp-vhost.sh ]; then
+            mkdir -p $TARGET_DIR/apps/zentra/dist
+            sudo chown -R \$(id -u):\$(id -g) $TARGET_DIR/apps/zentra 2>/dev/null || true
+            chmod -R u+rwX $TARGET_DIR/apps/zentra 2>/dev/null || true
+            if [ ! -f /etc/nginx/sites-enabled/erp.faizal.uk ] && [ -f $TARGET_DIR/infra/deploy/ubuntu/setup-erp-vhost.sh ]; then
               echo '🔧 Auto-activating erp.faizal.uk nginx vhost...'
-              bash $TARGET_DIR/deploy/ubuntu/setup-erp-vhost.sh 2>/dev/null || true
+              bash $TARGET_DIR/infra/deploy/ubuntu/setup-erp-vhost.sh 2>/dev/null || true
             fi
           "
 
           # Rsync ONLY the built dist — no Docker restart needed.
-          echo "📤 Syncing zentra-analytics-dashboard/dist/ to Primary VM 1..."
+          echo "📤 Syncing apps/zentra/dist/ to Primary VM 1..."
           rsync -avz --delete \
             --no-owner --no-group --omit-dir-times \
-            zentra-analytics-dashboard/dist/ \
-            production:"$TARGET_DIR/zentra-analytics-dashboard/dist/"
+            apps/zentra/dist/ \
+            production:"$TARGET_DIR/apps/zentra/dist/"
 
           echo "✅ Zentra dist deployed to Primary VM 1."
 
@@ -206,24 +206,24 @@ jobs:
             echo "======================================================"
             echo "🎯 Zentra Dashboard Deployment — Secondary VM 2"
             echo "   Host : ${SSH_USER_VM2:-${{ secrets.SSH_USER }}}@$SSH_HOST_VM2"
-            echo "   Path : $TARGET_DIR/zentra-analytics-dashboard/dist/"
+            echo "   Path : $TARGET_DIR/apps/zentra/dist/"
             echo "   Time : $(date +'%Y%m%d_%H%M%S')"
             echo "======================================================"
 
             ssh vm2 "
-              mkdir -p $TARGET_DIR/zentra-analytics-dashboard/dist
-              sudo chown -R \$(id -u):\$(id -g) $TARGET_DIR/zentra-analytics-dashboard 2>/dev/null || true
-              chmod -R u+rwX $TARGET_DIR/zentra-analytics-dashboard 2>/dev/null || true
-              if [ ! -f /etc/nginx/sites-enabled/erp.faizal.uk ] && [ -f $TARGET_DIR/deploy/ubuntu/setup-erp-vhost.sh ]; then
+              mkdir -p $TARGET_DIR/apps/zentra/dist
+              sudo chown -R \$(id -u):\$(id -g) $TARGET_DIR/apps/zentra 2>/dev/null || true
+              chmod -R u+rwX $TARGET_DIR/apps/zentra 2>/dev/null || true
+              if [ ! -f /etc/nginx/sites-enabled/erp.faizal.uk ] && [ -f $TARGET_DIR/infra/deploy/ubuntu/setup-erp-vhost.sh ]; then
                 echo '🔧 Auto-activating erp.faizal.uk nginx vhost on VM 2...'
-                bash $TARGET_DIR/deploy/ubuntu/setup-erp-vhost.sh 2>/dev/null || true
+                bash $TARGET_DIR/infra/deploy/ubuntu/setup-erp-vhost.sh 2>/dev/null || true
               fi
             "
 
             rsync -avz --delete \
               --no-owner --no-group --omit-dir-times \
-              zentra-analytics-dashboard/dist/ \
-              vm2:"$TARGET_DIR/zentra-analytics-dashboard/dist/"
+              apps/zentra/dist/ \
+              vm2:"$TARGET_DIR/apps/zentra/dist/"
 
             echo "✅ Zentra dist deployed to Secondary VM 2."
           else

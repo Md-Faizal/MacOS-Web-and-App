@@ -14,9 +14,9 @@ tmp/*
 database/*.db
 database/backups/*
 !database/backups/.gitkeep
-backend/uploads/*
-!backend/uploads/.gitkeep
-!backend/uploads/**/.gitkeep
+services/api/uploads/*
+!services/api/uploads/.gitkeep
+!services/api/uploads/**/.gitkeep
 Wallpapers/*
 !Wallpapers/.gitkeep
 CloudStorage/*
@@ -40,10 +40,10 @@ storage/*
 
 # ─── Android build outputs & local config ───
 .gradle/
-android/**/build/
-android/local.properties
-android/.idea/
-android/.kotlin/
+apps/android/**/build/
+apps/android/local.properties
+apps/android/.idea/
+apps/android/.kotlin/
 *.apk
 
 # ─── OS files ───

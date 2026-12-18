@@ -39,11 +39,11 @@ jobs:
           cache: 'gradle'
 
       - name: 🔧 Grant Execute Permission to Gradle Wrapper
-        run: chmod +x android/gradlew
+        run: chmod +x apps/android/gradlew
 
       - name: 🔨 Compile Release APK via Gradle
         run: |
-          cd android
+          cd apps/android
           ./gradlew assembleRelease \
             -PversionName="${{ github.event.inputs.version_name }}" \
             -PversionCode="${{ github.event.inputs.version_code }}" \
@@ -52,7 +52,7 @@ jobs:
       - name: 🔍 Locate Built APK & Compute Integrity
         run: |
           mkdir -p dist-android
-          BUILT_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          BUILT_APK=$(find apps/android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -z "$BUILT_APK" ] || [ ! -f "$BUILT_APK" ]; then
             echo "❌ ERROR: No release APK found in build outputs!"
             exit 1
@@ -93,7 +93,7 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
-          REMOTE_DIR: "/home/ubuntu/MacOS-Production/backend/uploads/android-app"
+          REMOTE_DIR: "/home/ubuntu/MacOS-Production/services/api/uploads/android-app"
           VERSION_NAME: ${{ github.event.inputs.version_name }}
         run: |
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then

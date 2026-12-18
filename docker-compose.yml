@@ -7,7 +7,7 @@ x-macos-base: &macos-base
     context: .
     dockerfile: Dockerfile
   restart: unless-stopped
-  command: ["sh", "scripts/start-container.sh"]
+  command: ["sh", "infra/scripts/start-container.sh"]
   environment:
     - NODE_ENV=production
     - HOST=0.0.0.0
@@ -20,17 +20,17 @@ x-macos-base: &macos-base
     - ./CloudStorage:/app/CloudStorage
     - ./Wallpapers:/app/Wallpapers
     - ./storage:/app/storage
-    - ./backend/uploads:/app/backend/uploads
-    - ./backend:/app/backend
-    - ./frontend:/app/frontend
+    - ./services/api/uploads:/app/services/api/uploads
+    - ./services/api:/app/services/api
+    - ./apps/web-desktop:/app/apps/web-desktop
     - ./dist:/app/dist
     - ./tools:/app/tools
     # Zentra Analytics Dashboard built SPA (erp.faizal.uk)
     # Built on CI, rsync'd to VM — no Docker restart needed for Zentra frontend changes
-    - ./zentra-analytics-dashboard/dist:/app/zentra-analytics-dashboard/dist
+    - ./apps/zentra/dist:/app/apps/zentra/dist
     - ./bin:/app/bin
-    - ./customer-portal/dist:/app/customer-portal/dist
-    - ./scripts:/app/scripts
+    - ./apps/customer-portal/dist:/app/apps/customer-portal/dist
+    - ./infra/scripts:/app/infra/scripts
     - ./logs:/app/logs
   deploy:
     resources:

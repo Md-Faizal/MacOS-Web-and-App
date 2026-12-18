@@ -10,12 +10,12 @@ on:
   push:
     branches: [main]
     paths:
-      - 'backend/**'
-      - 'frontend/**'
-      - 'customer-portal/**'
+      - 'services/api/**'
+      - 'apps/web-desktop/**'
+      - 'apps/customer-portal/**'
       - 'services/portal-gateway/**'
-      - 'scripts/**'
-      - 'shared/**'
+      - 'infra/**'
+      - 'packages/**'
       - 'tools/**'
       - 'Dockerfile'
       - 'docker-compose.yml'
@@ -89,7 +89,7 @@ jobs:
 
       - name: 🔍 Syntax Validation
         run: |
-          node --check backend/main/macos-api-server.js
+          node --check services/api/main/macos-api-server.js
           node --check server-prod.js
           node --check tools/healthcheck.mjs
 
@@ -103,8 +103,8 @@ jobs:
       - name: 🏗️ Build Unified Customer Portal (uca.faizal.uk)
         if: ${{ !inputs.skip_npm_install }}
         run: |
-          npm --prefix customer-portal ci
-          npm --prefix customer-portal run build
+          npm --prefix apps/customer-portal ci
+          npm --prefix apps/customer-portal run build
 
       - name: 🦀 Build Rust Portal Gateway (Static musl)
         run: |
@@ -122,7 +122,7 @@ jobs:
           name: macos-frontend-dist
           path: |
             dist/
-            customer-portal/dist/
+            apps/customer-portal/dist/
             bin/portal-gateway
           retention-days: 1
 
@@ -285,7 +285,7 @@ jobs:
             --exclude='/database-litefs' \
             --exclude='/database-litefs/**' \
             --exclude='/backups' \
-            --exclude='/backend/uploads' \
+            --exclude='/services/api/uploads' \
             --exclude='/CloudStorage' \
             --exclude='/Wallpapers' \
             --exclude='/storage/wallpapers/custom' \
@@ -296,22 +296,22 @@ jobs:
             --exclude='/.env*' \
             --exclude='/.git' \
             --exclude='.git' \
-            --exclude='/android' \
+            --exclude='/apps/android' \
             --exclude='node_modules' \
             --exclude='**/node_modules' \
             --exclude='/node_modules' \
             --exclude='/.docker_build_hash' \
             --exclude='.docker_build_hash' \
-            --exclude='/zentra-analytics-dashboard/node_modules' \
-            --exclude='/zentra-analytics-dashboard/dist' \
+            --exclude='/apps/zentra/node_modules' \
+            --exclude='/apps/zentra/dist' \
             ./ production:"$TARGET_DIR/"
 
           echo "🔄 Step 3: Fast Zero-Downtime Blue-Green Docker deployment on VM 1..."
           ssh production "
             set -e
             cd $TARGET_DIR
-            chmod +x deploy/ubuntu/deploy-docker.sh
-            ./deploy/ubuntu/deploy-docker.sh
+            chmod +x infra/deploy/ubuntu/deploy-docker.sh
+            ./infra/deploy/ubuntu/deploy-docker.sh
             echo '======================================================'
             echo '🎉 Primary VM 1 — Deployment Complete!'
             echo '======================================================'
@@ -359,7 +359,7 @@ jobs:
               --exclude='/database-litefs' \
               --exclude='/database-litefs/**' \
               --exclude='/backups' \
-              --exclude='/backend/uploads' \
+              --exclude='/services/api/uploads' \
               --exclude='/CloudStorage' \
               --exclude='/Wallpapers' \
               --exclude='/storage/wallpapers/custom' \
@@ -370,22 +370,22 @@ jobs:
               --exclude='/.env*' \
               --exclude='/.git' \
               --exclude='.git' \
-              --exclude='/android' \
+              --exclude='/apps/android' \
               --exclude='node_modules' \
               --exclude='**/node_modules' \
               --exclude='/node_modules' \
               --exclude='/.docker_build_hash' \
               --exclude='.docker_build_hash' \
-              --exclude='/zentra-analytics-dashboard/node_modules' \
-              --exclude='/zentra-analytics-dashboard/dist' \
+              --exclude='/apps/zentra/node_modules' \
+              --exclude='/apps/zentra/dist' \
               ./ vm2:"$TARGET_DIR/"
 
             echo "🔄 Step 3: Fast Zero-Downtime Blue-Green Docker deployment on VM 2..."
             ssh vm2 "
               set -e
               cd $TARGET_DIR
-              chmod +x deploy/ubuntu/deploy-docker.sh
-              ./deploy/ubuntu/deploy-docker.sh
+              chmod +x infra/deploy/ubuntu/deploy-docker.sh
+              ./infra/deploy/ubuntu/deploy-docker.sh
               echo '======================================================'
               echo '🎉 Secondary VM 2 — Deployment Complete!'
               echo '======================================================'

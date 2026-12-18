@@ -6,17 +6,17 @@
     "checkJs": false,
     "baseUrl": ".",
     "paths": {
-      "/*": ["./frontend/*"]
+      "/*": ["./apps/web-desktop/*"]
     }
   },
   "include": [
-    "frontend/**/*",
-    "backend/**/*"
+    "apps/web-desktop/**/*",
+    "services/api/**/*"
   ],
   "exclude": [
     "node_modules",
     "dist",
-    "zentra-analytics-dashboard"
+    "apps/zentra"
   ]
 }
 

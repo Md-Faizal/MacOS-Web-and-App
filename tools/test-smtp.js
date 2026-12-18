@@ -2,7 +2,7 @@ const Database = require('better-sqlite3');
 
 async function main() {
   const db = new Database('/app/database/MacOS.db');
-  const { EmailReminderScheduler } = require('/app/backend/departments/billing/services/email-reminder-scheduler');
+  const { EmailReminderScheduler } = require('/app/services/api/departments/billing/services/email-reminder-scheduler');
   const scheduler = new EmailReminderScheduler(db);
 
   console.log('--- Testing Test SMTP ---');

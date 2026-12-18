@@ -25,13 +25,13 @@ Classify important findings as `source-verified`, `test-verified`, `historical`,
 
 | Component | Owns | Start at |
 | --- | --- | --- |
-| Main browser suite | Vanilla HTML, CSS, JavaScript, app windows, module UI | `frontend/`, `vite.config.js` |
-| Zentra | Separate React/TypeScript analytics UI and its own Vite/dependency graph | `zentra-analytics-dashboard/src/`, its `package.json` and `vite.config.ts` |
-| Shared API | Express startup, middleware, route wiring and backend domains | `backend/main/macos-api-server.js`, then the exact route/department |
-| Data | SQLite schema, migrations, database access and domain persistence | `backend/core/db/`, schema/migrations, owning domain module |
-| Rust compute | Crate API, native/WASM build features, parity tests | `shared/suite_core/Cargo.toml`, `src/`, `tests/` |
-| Android POS | Kotlin UI, Compose/Material 3, networking, native platform capabilities | `android/app/src/main/`, Gradle files and version catalog |
-| Operations | Local tasks, build/deployment automation, health checks | `.vscode/tasks.json`, `package.json`, active `.github/workflows/`, exact `deploy/` script |
+| Main browser suite | Vanilla HTML, CSS, JavaScript, app windows, module UI | `apps/web-desktop/`, `vite.config.js` |
+| Zentra | Separate React/TypeScript analytics UI and its own Vite/dependency graph | `apps/zentra/src/`, its `package.json` and `vite.config.ts` |
+| Shared API | Express startup, middleware, route wiring and backend domains | `services/api/main/macos-api-server.js`, then the exact route/department |
+| Data | SQLite schema, migrations, database access and domain persistence | `services/api/core/db/`, schema/migrations, owning domain module |
+| Rust compute | Crate API, native/WASM build features, parity tests | `packages/suite-core/Cargo.toml`, `src/`, `tests/` |
+| Android POS | Kotlin UI, Compose/Material 3, networking, native platform capabilities | `apps/android/app/src/main/`, Gradle files and version catalog |
+| Operations | Local tasks, build/deployment automation, health checks | `.vscode/tasks.json`, `package.json`, active `.github/workflows/`, exact `infra/deploy/` script |
 
 These are repository ownership boundaries, not a claim that every app shares one runtime, build graph, database connection, or release process. The root and Zentra npm projects have independent manifests and lockfiles. Android uses Gradle; Rust uses Cargo. Verify cross-platform integrations from both ends of the boundary.
 
@@ -47,8 +47,8 @@ These are repository ownership boundaries, not a claim that every app shares one
 | Trace browser, Zentra, Android or Rust-client behavior | `docs/ai-reference/03-client-platforms.md` | Client request/bridge and matching server/export call site |
 | Set up a workstation or start a local app | `docs/handbook/chapters/01-setup.md` | Root and Zentra scripts, `.vscode/tasks.json`, environment examples, active Vite config |
 | Change an API endpoint or backend behavior | `docs/handbook/chapters/02-node-api.md` | Route registration, handler, authorization/middleware, DB call, contract test |
-| Change schema, migration, or persistent data behavior | `docs/handbook/chapters/11-persistence.md` | `backend/core/db/`, migrations, transaction boundaries, callers and tests; treat old schema prose as a map to verify |
-| Change billing, ledger, inventory, orders, contacts, or analytics data | `docs/DATABASE_SCHEMA.md`, `docs/BILLING_DB_SCHEMA.md`, then owning backend module | `backend/core/db/`, domain writer, callers, and contract tests |
+| Change schema, migration, or persistent data behavior | `docs/handbook/chapters/11-persistence.md` | `services/api/core/db/`, migrations, transaction boundaries, callers and tests; treat old schema prose as a map to verify |
+| Change billing, ledger, inventory, orders, contacts, or analytics data | `docs/DATABASE_SCHEMA.md`, `docs/BILLING_DB_SCHEMA.md`, then owning backend module | `services/api/core/db/`, domain writer, callers, and contract tests |
 | Change contact ownership, worker sharing, or deletion/retention | `docs/handbook/chapters/25-contacts-scope.md` | Contact routes, `user_contact_access`, worker scope, linked records and migration/retention policy |
 | Review product/batch stock, deletion, or search behavior | `docs/handbook/chapters/18-inventory-lifecycle.md` | Product UI, department route/handler, invoice-item joins and mutation transaction |
 | Change analytics reports or explain a KPI | `docs/handbook/chapters/19-analytics-contracts.md` | UI request, access-scope query, calculator and exact metric definition |
@@ -58,7 +58,7 @@ These are repository ownership boundaries, not a claim that every app shares one
 | Trace Rust module ownership, FFI, or platform build support | `docs/handbook/chapters/21-rust-module-map.md` | `lib.rs`, feature/target config, FFI wrapper, actual caller and target test |
 | Benchmark PDF renderer resources on primary/backup VMs | `docs/operations/pdf-rendering-vm-benchmark-handoff.md` | Confirm SSH alias targets and production status; inspect current renderer call paths and get approval before load tests or deployment |
 | Manage multi-VM HA architecture, failover, VM distribution, and role-based cluster ops | `docs/MULTI_VM_HA_ARCHITECTURE_DIARY.md` | Inspect SSH alias `my-mac` & `cos`, Docker compose topologies, Brevo/Stalwart mail pathways, and cluster role configs |
-| Change MacOS browser UI | `docs/handbook/chapters/04-web-frontends.md` | `frontend/` component/module, styles, event/state source, API client and browser entry page |
+| Change MacOS browser UI | `docs/handbook/chapters/04-web-frontends.md` | `apps/web-desktop/` component/module, styles, event/state source, API client and browser entry page |
 | Trace billing cache/events or invoice UI lifecycle | `docs/handbook/chapters/13-macos-workflows.md` | `BillingAPI`, view activation, API route, invalidation and subscriber |
 | Plan or build automated email summaries or WhatsApp reminders | `docs/AUTOMATED_EMAIL_AND_WHATSAPP_REMINDERS_SPEC.md` | Local VM Postfix loopback (127.0.0.1:25), Supervised 1-click wa.me dispatcher, reminder cooldown |
 | Review invoice creation, numbering, or partial-write behavior | `docs/handbook/chapters/16-invoice-lifecycle.md` | Browser submit, billing route/handler, calculator, SQL writes, broadcasts and failure tests |
@@ -94,13 +94,13 @@ Commands below are run from the repository root unless a working directory is st
 | Start MacOS web plus API | `npm run dev:local` | Long-running local processes; root scripts configure Vite 5173 and API 3002 |
 | Start Zentra plus API | `npm run dev:zentra` | Long-running local processes; check Zentra API URL configuration independently |
 | Build main web UI | `npm run build` | Root Vite frontend build; not a build of every app |
-| Build Zentra | `npm --prefix zentra-analytics-dashboard run build` | Independent dashboard build |
-| Type-check Zentra | `npm --prefix zentra-analytics-dashboard run lint` | Executes `tsc --noEmit`; it is not ESLint |
+| Build Zentra | `npm --prefix apps/zentra run build` | Independent dashboard build |
+| Type-check Zentra | `npm --prefix apps/zentra run lint` | Executes `tsc --noEmit`; it is not ESLint |
 | Run named root contract tests | `npm run test:account-flow`, `npm run test:departments`, `npm run test:calendar`, `npm run test:notes` | These named scripts exist; root has no generic `npm test` script |
-| Test Rust host target | `cargo test --manifest-path shared/suite_core/Cargo.toml` | Does not alone verify WASM or Android/JNI target builds |
-| Inspect Rust dependencies | `cargo tree --manifest-path shared/suite_core/Cargo.toml` | Reads the Rust dependency graph |
-| Android unit test (Windows) | From `android/`, `./gradlew.bat testDebugUnitTest` | Requires JDK 17 and Android toolchain; instrumented/device coverage is separate |
-| Android dependency graph (Windows) | From `android/`, `./gradlew.bat app:dependencies` | Resolves Gradle app dependencies |
+| Test Rust host target | `cargo test --manifest-path packages/suite-core/Cargo.toml` | Does not alone verify WASM or Android/JNI target builds |
+| Inspect Rust dependencies | `cargo tree --manifest-path packages/suite-core/Cargo.toml` | Reads the Rust dependency graph |
+| Android unit test (Windows) | From `apps/android/`, `./gradlew.bat testDebugUnitTest` | Requires JDK 17 and Android toolchain; instrumented/device coverage is separate |
+| Android dependency graph (Windows) | From `apps/android/`, `./gradlew.bat app:dependencies` | Resolves Gradle app dependencies |
 | Check development health | `npm run check:dev` | Calls configured local service endpoints |
 | Generate docs | `npm run docs:build` | Writes ignored HTML/PDF/inventory outputs; uses Puppeteer browser |
 
@@ -110,7 +110,7 @@ The following operations can mutate a remote service, publish an artifact, or ch
 
 ## Dependencies and Runtime Notes
 
-Use the root `package.json` and `package-lock.json` for the main app/API graph and `zentra-analytics-dashboard/package.json` plus its lockfile for Zentra. Use `android/gradle/libs.versions.toml`, Gradle files, and wrapper properties for Android. Use `shared/suite_core/Cargo.toml` and `Cargo.lock` for Rust. The generated `docs/handbook/site/inventory.json` contains locked npm package versions and root/Zentra scripts; regenerate before treating it as current. `docs/handbook/site/schema-catalog.json` contains the master SQLite declaration introspected in memory; it is not the deployed/migrated schema. `artifacts/documentation/handbook-metrics.json` records actual master/volume pages, chapter words, AI-reference lines, cataloged paths, schema table/column counts and screenshot placeholders. These generated files do not replace the Gradle or Cargo dependency graphs.
+Use the root `package.json` and `package-lock.json` for the main app/API graph and `apps/zentra/package.json` plus its lockfile for Zentra. Use `apps/android/gradle/libs.versions.toml`, Gradle files, and wrapper properties for Android. Use `packages/suite-core/Cargo.toml` and `Cargo.lock` for Rust. The generated `docs/handbook/site/inventory.json` contains locked npm package versions and root/Zentra scripts; regenerate before treating it as current. `docs/handbook/site/schema-catalog.json` contains the master SQLite declaration introspected in memory; it is not the deployed/migrated schema. `artifacts/documentation/handbook-metrics.json` records actual master/volume pages, chapter words, AI-reference lines, cataloged paths, schema table/column counts and screenshot placeholders. These generated files do not replace the Gradle or Cargo dependency graphs.
 
 Known compatibility issue: the root manifest permits Node `>=20`, while locked root Vite 8 requires `^20.19.0` or `>=22.12.0`. Select a compatible patch version rather than interpreting the broad engine range literally. Root and Zentra use different Vite majors. Verify exact versions in lockfiles because manifest ranges are not resolved versions.
 

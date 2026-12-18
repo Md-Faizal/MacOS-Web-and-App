@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => {
   process.env.NODE_ENV = mode;
 
   return {
-    root: 'frontend',
+    root: 'apps/web-desktop',
     base: '/',
     plugins: [
       {
@@ -54,20 +54,20 @@ export default defineConfig(({ mode }) => {
       }
     },
     build: {
-      outDir: '../dist',
+      outDir: '../../dist',
       emptyOutDir: true,
       sourcemap: mode !== 'production',
       minify: mode === 'production',
       rollupOptions: {
         input: {
-          index: resolve(__dirname, 'frontend/index.html'),
-          home: resolve(__dirname, 'frontend/home.html'),
-          offline: resolve(__dirname, 'frontend/offline.html'),
-          'customer-ledger': resolve(__dirname, 'frontend/customer-ledger.html'),
-          'payment-gateway': resolve(__dirname, 'frontend/payment-gateway.html'),
-          'order-fulfillment': resolve(__dirname, 'frontend/order-fulfillment.html'),
-          'public-product': resolve(__dirname, 'frontend/public-product.html'),
-          'shipment-track': resolve(__dirname, 'frontend/shipment-track.html')
+          index: resolve(__dirname, 'apps/web-desktop/index.html'),
+          home: resolve(__dirname, 'apps/web-desktop/home.html'),
+          offline: resolve(__dirname, 'apps/web-desktop/offline.html'),
+          'customer-ledger': resolve(__dirname, 'apps/web-desktop/customer-ledger.html'),
+          'payment-gateway': resolve(__dirname, 'apps/web-desktop/payment-gateway.html'),
+          'order-fulfillment': resolve(__dirname, 'apps/web-desktop/order-fulfillment.html'),
+          'public-product': resolve(__dirname, 'apps/web-desktop/public-product.html'),
+          'shipment-track': resolve(__dirname, 'apps/web-desktop/shipment-track.html')
         }
       }
     }
