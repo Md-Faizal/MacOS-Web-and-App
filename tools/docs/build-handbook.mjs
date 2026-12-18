@@ -85,7 +85,7 @@ function renderDependencyAppendix() {
 }
 
 function collectSchemaCatalog() {
-  const schemaModule = require(path.join(repositoryRoot, 'backend', 'core', 'db', 'schema-master.js'));
+  const schemaModule = require(path.join(repositoryRoot, 'services', 'api', 'core', 'db', 'schema-master.js'));
   const db = new Database(':memory:');
   try {
     db.pragma('foreign_keys = ON');
@@ -275,11 +275,12 @@ async function listMarkdownFiles(directory) {
 
 function sourceOwner(filePath) {
   const parts = filePath.split('/');
-  if (parts[0] === 'frontend' && parts[1] === 'modules') return `MacOS web / ${parts[2] ?? 'modules'}`;
-  if (parts[0] === 'backend' && parts[1] === 'departments') return `Backend department / ${parts[2] ?? 'registry'}`;
-  if (parts[0] === 'backend') return `Node backend / ${parts[1] ?? 'shared'}`;
-  if (parts[0] === 'android') return `Android / ${parts[1] ?? 'project'}`;
-  if (parts[0] === 'shared' && parts[1] === 'suite_core') return `Rust core / ${parts[2] ?? 'crate'}`;
+  if (parts[0] === 'apps' && parts[1] === 'web-desktop' && parts[2] === 'modules') return `MacOS web / ${parts[3] ?? 'modules'}`;
+  if (parts[0] === 'services' && parts[1] === 'api' && parts[2] === 'departments') return `Backend department / ${parts[3] ?? 'registry'}`;
+  if (parts[0] === 'services' && parts[1] === 'api' && parts[2] === 'shell-macos') return `macOS web shell / ${parts[3] ?? 'shell'}`;
+  if (parts[0] === 'services' && parts[1] === 'api') return `Node backend / ${parts[2] ?? 'shared'}`;
+  if (parts[0] === 'apps' && parts[1] === 'android') return `Android / ${parts[2] ?? 'project'}`;
+  if (parts[0] === 'packages' && parts[1] === 'suite-core') return `Rust core / ${parts[2] ?? 'crate'}`;
   if (parts[0] === 'apps/zentra') return `Zentra / ${parts[1] ?? 'project'}`;
   if (parts[0] === 'docs') return `Documentation / ${parts[1] ?? 'index'}`;
   if (parts[0] === 'tools') return `Tooling / ${parts[1] ?? 'scripts'}`;
