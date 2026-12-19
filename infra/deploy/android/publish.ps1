@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$VersionName,
   [string]$VersionCode,
   [string]$ReleaseNotes,

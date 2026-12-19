@@ -304,6 +304,7 @@ jobs:
             --exclude='.docker_build_hash' \
             --exclude='/apps/zentra/node_modules' \
             --exclude='/apps/zentra/dist' \
+            --exclude='/apps/docs-portal' \
             --exclude='/docs/handbook/site' \
             --exclude='/artifacts/documentation' \
             ./ production:"$TARGET_DIR/"
@@ -380,6 +381,7 @@ jobs:
               --exclude='.docker_build_hash' \
               --exclude='/apps/zentra/node_modules' \
               --exclude='/apps/zentra/dist' \
+            --exclude='/apps/docs-portal' \
             --exclude='/docs/handbook/site' \
             --exclude='/artifacts/documentation' \
               ./ vm2:"$TARGET_DIR/"
