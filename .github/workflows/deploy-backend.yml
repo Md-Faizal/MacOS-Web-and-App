@@ -304,6 +304,8 @@ jobs:
             --exclude='.docker_build_hash' \
             --exclude='/apps/zentra/node_modules' \
             --exclude='/apps/zentra/dist' \
+            --exclude='/docs/handbook/site' \
+            --exclude='/artifacts/documentation' \
             ./ production:"$TARGET_DIR/"
 
           echo "🔄 Step 3: Fast Zero-Downtime Blue-Green Docker deployment on VM 1..."
@@ -378,6 +380,8 @@ jobs:
               --exclude='.docker_build_hash' \
               --exclude='/apps/zentra/node_modules' \
               --exclude='/apps/zentra/dist' \
+            --exclude='/docs/handbook/site' \
+            --exclude='/artifacts/documentation' \
               ./ vm2:"$TARGET_DIR/"
 
             echo "🔄 Step 3: Fast Zero-Downtime Blue-Green Docker deployment on VM 2..."

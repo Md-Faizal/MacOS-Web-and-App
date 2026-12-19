@@ -164,11 +164,14 @@ jobs:
             local host="$1"
             echo "Deploying docs.faizal.uk assets to $host..."
             ssh "$host" "
-              mkdir -p $TARGET_DIR/docs/handbook/site $TARGET_DIR/artifacts/documentation
-              if [ -f $TARGET_DIR/infra/deploy/nginx/docs.faizal.uk ] && [ ! -f /etc/nginx/sites-enabled/docs.faizal.uk ]; then
-                sudo cp $TARGET_DIR/infra/deploy/nginx/docs.faizal.uk /etc/nginx/sites-available/docs.faizal.uk
-                sudo ln -sf /etc/nginx/sites-available/docs.faizal.uk /etc/nginx/sites-enabled/docs.faizal.uk
-                sudo nginx -t && sudo systemctl reload nginx || true
+              sudo mkdir -p $TARGET_DIR/docs/handbook/site $TARGET_DIR/artifacts/documentation
+              sudo chown -R \$(id -u):\$(id -g) $TARGET_DIR/docs/handbook/site $TARGET_DIR/artifacts/documentation
+              if [ -f $TARGET_DIR/infra/deploy/nginx/docs.faizal.uk ]; then
+                if ! cmp -s $TARGET_DIR/infra/deploy/nginx/docs.faizal.uk /etc/nginx/sites-available/docs.faizal.uk 2>/dev/null; then
+                  sudo cp $TARGET_DIR/infra/deploy/nginx/docs.faizal.uk /etc/nginx/sites-available/docs.faizal.uk
+                  sudo ln -sf /etc/nginx/sites-available/docs.faizal.uk /etc/nginx/sites-enabled/docs.faizal.uk
+                  sudo nginx -t && sudo systemctl reload nginx || true
+                fi
               fi
             "
             rsync -avz --delete --no-owner --no-group --omit-dir-times \
