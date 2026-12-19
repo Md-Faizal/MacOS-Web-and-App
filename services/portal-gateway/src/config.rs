@@ -26,7 +26,7 @@ impl Config {
 
         let static_dir = env::var("PORTAL_STATIC_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("customer-portal/dist"));
+            .unwrap_or_else(|_| PathBuf::from("apps/customer-portal/dist"));
 
         let read_rate_per_min = env::var("PORTAL_READ_RPM")
             .ok()

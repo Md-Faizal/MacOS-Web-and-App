@@ -12,6 +12,7 @@ x-macos-base: &macos-base
     - NODE_ENV=production
     - HOST=0.0.0.0
     - NODE_OPTIONS=--max-old-space-size=400
+    - PORTAL_STATIC_DIR=/app/apps/customer-portal/dist
   env_file:
     - .env
   volumes:
@@ -64,6 +65,7 @@ services:
       - HOST=0.0.0.0
       - DOCKER_SLOT=blue
       - NODE_OPTIONS=--max-old-space-size=400
+    - PORTAL_STATIC_DIR=/app/apps/customer-portal/dist
 
   # Green Instance (Listens on port 3004)
   macos-server-green:
@@ -79,3 +81,4 @@ services:
       - HOST=0.0.0.0
       - DOCKER_SLOT=green
       - NODE_OPTIONS=--max-old-space-size=400
+    - PORTAL_STATIC_DIR=/app/apps/customer-portal/dist

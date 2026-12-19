@@ -754,6 +754,43 @@ app.use((err, req, res, next) => {
 });
 
 // Unified Health check endpoint
+app.get('/health/suite', async (req, res) => {
+  const portalPort = Number(process.env.PORTAL_PORT || 3005);
+  const rootDir = path.resolve(__dirname, '../../..');
+  const checks = {
+    api: true,
+    webDesktopDist: fs.existsSync(path.join(rootDir, 'dist', 'index.html')),
+    zentraDist: fs.existsSync(path.join(rootDir, 'apps', 'zentra', 'dist', 'index.html')),
+    portalDist: fs.existsSync(path.join(rootDir, 'apps', 'customer-portal', 'dist', 'index.html')),
+    complianceSite: fs.existsSync(path.join(rootDir, 'apps', 'uca-compliance-site', 'index.html')),
+    portalGateway: false,
+    portalSpaServing: false
+  };
+
+  try {
+    const gwRes = await fetch(`http://127.0.0.1:${portalPort}/health`, { signal: AbortSignal.timeout(2000) });
+    if (gwRes.ok) {
+      const gwBody = await gwRes.json();
+      checks.portalGateway = gwBody && gwBody.static_ok !== false;
+    }
+  } catch (_) {}
+
+  try {
+    const spaRes = await fetch(`http://127.0.0.1:${portalPort}/`, { signal: AbortSignal.timeout(2000) });
+    checks.portalSpaServing = spaRes.ok;
+  } catch (_) {}
+
+  const allHealthy = Object.values(checks).every(Boolean);
+  res.status(allHealthy ? 200 : 503).json({
+    status: allHealthy ? 'healthy' : 'degraded',
+    healthy: allHealthy,
+    service: 'macos-suite',
+    node: require('os').hostname(),
+    timestamp: new Date().toISOString(),
+    checks
+  });
+});
+
 app.get('/health', (req, res) => {
   res.json({
     status: 'healthy',

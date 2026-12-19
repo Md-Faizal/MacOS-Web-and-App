@@ -78,11 +78,16 @@ async fn health_handler(State(state): State<AppState>) -> impl IntoResponse {
         .map(|r| r.status().is_success())
         .unwrap_or(false);
 
-    Json(json!({
-        "status": "ok",
-        "service": "portal-gateway",
-        "upstream_ok": upstream_ok
-    }))
+    let static_ok = state.config.static_dir.join("index.html").is_file();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": if static_ok { "ok" } else { "degraded" },
+            "service": "portal-gateway",
+            "upstream_ok": upstream_ok,
+            "static_ok": static_ok
+        })),
+    )
 }
 
 async fn cached_get_proxy(
