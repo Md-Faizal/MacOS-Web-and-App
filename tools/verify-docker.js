@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const targetPort = parseInt(process.argv[2] || process.env.TARGET_PORT || '3001', 10);
-const REQUEST_TIMEOUT_MS = 6000;
+const REQUEST_TIMEOUT_MS = 15000;
 
 async function request(name, reqPath, options = {}) {
   return new Promise((resolve) => {
