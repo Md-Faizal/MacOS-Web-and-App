@@ -178,3 +178,21 @@ jobs:
           if [ -n "$SSH_HOST_VM2" ]; then
             deploy_to vm2
           fi
+
+          # Always sync standby peer(s) over internal VCN from primary VM
+          ssh production bash -s << 'HOPSYNC'
+          set -e
+          TARGET_DIR="/home/ubuntu/MacOS-Production"
+          PEER_CMD="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8 -i /home/ubuntu/.ssh/cockpit-container-of-souls ubuntu@10.0.0.195"
+          if $PEER_CMD "echo PING" >/dev/null 2>&1; then
+            echo "Syncing MacOS docs & PDFs to cos via internal VCN..."
+            $PEER_CMD "sudo mkdir -p $TARGET_DIR/docs/handbook/site $TARGET_DIR/artifacts/documentation && sudo chown -R ubuntu:ubuntu $TARGET_DIR/docs/handbook/site $TARGET_DIR/artifacts/documentation"
+            rsync -az --delete --no-owner --no-group --omit-dir-times -e "$PEER_CMD" \
+              "$TARGET_DIR/docs/handbook/site/" :"$TARGET_DIR/docs/handbook/site/"
+            rsync -az --delete --no-owner --no-group --omit-dir-times -e "$PEER_CMD" \
+              "$TARGET_DIR/artifacts/documentation/" :"$TARGET_DIR/artifacts/documentation/"
+            echo "Synced MacOS docs & PDFs to cos."
+          else
+            echo "Warning: cos not reachable via internal VCN."
+          fi
+          HOPSYNC
