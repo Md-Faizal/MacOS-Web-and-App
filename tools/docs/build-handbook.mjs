@@ -152,6 +152,7 @@ function buildHtml(schemaTables) {
 </head>
 <body>
   <aside class="rail" aria-label="Handbook navigation">
+    <a href="https://docs.faizal.uk/" style="display:inline-flex;align-items:center;gap:6px;margin-bottom:14px;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;color:#89ff00;background:rgba(137,255,0,0.1);border:1px solid rgba(137,255,0,0.28);width:fit-content;">← Back to Docs</a>
     <a class="brand" href="#top"><span class="brand-mark">M</span><span>ENGINEERING<br>HANDBOOK</span></a>
     <nav>${navigation}</nav>
     <p class="rail-meta">Revision ${escapeHtml(revision)}<br>${escapeHtml(generatedAt.slice(0, 10))}</p>
@@ -444,6 +445,90 @@ async function main() {
     };
     const metricsPath = path.join(artifactRoot, 'handbook-metrics.json');
     await writeFile(metricsPath, `${JSON.stringify(metrics, null, 2)}\n`, 'utf8');
+
+    // Generate Nexus-themed PDF Library page for /pdf/
+    const pdfRows = manifest.volumes
+      .slice()
+      .sort((a, b) => a.title.localeCompare(b.title))
+      .map((vol) => {
+        const pages = pdfPages[vol.id] ?? '';
+        return `<a class="row" href="./${escapeHtml(vol.id)}.pdf" data-title="${escapeHtml(vol.title.toLowerCase())}">
+          <div>
+            <div class="row-title">${escapeHtml(vol.title)}</div>
+            <div class="row-meta">${escapeHtml(vol.id)}.pdf${pages ? ` · ${pages} pages` : ''}</div>
+          </div>
+          <span class="row-action">Open PDF →</span>
+        </a>`;
+      })
+      .join('\n');
+
+    const pdfIndexHtml = `<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=fz">
+  <title>MacOS PDFs — Docs</title>
+  <script>(function(){try{var m=localStorage.getItem('nexus_docs_theme')||'system';var d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',m==='dark'||(m==='system'&&d));}catch(e){}})();</script>
+  <style>
+    :root{color-scheme:light;--bg:#f4f6f8;--card:#fff;--border:rgba(15,23,42,.1);--text:#0f172a;--muted:#64748b;--accent:#3f7d00;--accent-bg:rgba(137,255,0,.16);--dock:rgba(255,255,255,.82);}
+    .dark{color-scheme:dark;--bg:#06080b;--card:#0c1016;--border:rgba(255,255,255,.09);--text:#f4f7fb;--muted:#94a3b8;--accent:#89ff00;--accent-bg:rgba(137,255,0,.14);--dock:rgba(12,16,22,.82);}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:var(--bg);color:var(--text);background-image:radial-gradient(ellipse 70% 40% at 50% -15%,rgba(137,255,0,.09),transparent);padding:92px 16px 48px}
+    .header-wrap{position:fixed;top:16px;left:50%;transform:translateX(-50%);width:calc(100% - 24px);max-width:860px;z-index:40}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-radius:999px;background:var(--dock);border:1px solid var(--border);backdrop-filter:blur(20px);box-shadow:0 12px 32px -10px rgba(0,0,0,.35)}
+    .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text);font-weight:600;font-size:14px}
+    .brand img{height:22px;width:auto}
+    .back{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;color:var(--accent);background:var(--accent-bg);border:1px solid rgba(137,255,0,.3)}
+    .search{flex:1;max-width:260px;padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:rgba(128,128,128,.08);color:var(--text);font-size:12px;outline:none}
+    main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:16px;animation:in 340ms cubic-bezier(.22,1,.36,1) both}
+    @keyframes in{from{opacity:0;transform:translateY(10px) scale(.992)}to{opacity:1;transform:none}}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:22px;padding:22px;box-shadow:0 14px 36px -18px rgba(0,0,0,.4)}
+    .hero{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-color:rgba(137,255,0,.28)}
+    .eyebrow{font-family:ui-monospace,Menlo,monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+    h1{margin:0;font-size:22px;letter-spacing:-.02em}
+    .sub{margin:4px 0 0;font-size:13px;color:var(--muted)}
+    .btn{display:inline-flex;align-items:center;gap:6px;padding:10px 18px;border-radius:999px;background:#89ff00;color:#06080b;font-weight:700;font-size:13px;text-decoration:none}
+    .list{display:flex;flex-direction:column}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 10px;border-radius:12px;text-decoration:none;color:var(--text);border-bottom:1px solid var(--border);transition:background .15s}
+    .row:last-child{border-bottom:none}
+    .row:hover{background:rgba(137,255,0,.07)}
+    .row-title{font-size:14px;font-weight:600}
+    .row-meta{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--muted);margin-top:2px}
+    .row-action{font-size:12px;font-weight:600;color:var(--accent);white-space:nowrap}
+  </style>
+</head>
+<body>
+  <div class="header-wrap">
+    <header>
+      <a class="brand" href="https://docs.faizal.uk/"><img src="/favicon.svg?v=fz" alt="FZ"><span>Docs</span></a>
+      <input id="filter" class="search" type="search" placeholder="Filter PDFs..." />
+      <a class="back" href="https://docs.faizal.uk/">← Back to Docs</a>
+    </header>
+  </div>
+  <main>
+    <section class="card hero">
+      <div>
+        <p class="eyebrow">MacOS Business Suite · Rev ${escapeHtml(revision)}</p>
+        <h1>Complete Engineering Handbook</h1>
+        <p class="sub">${masterPages} pages · ${chapters.length} chapters · generated ${escapeHtml(generatedAt.slice(0, 10))}</p>
+      </div>
+      <a class="btn" href="./complete-handbook.pdf">Download Master PDF</a>
+    </section>
+    <section class="card">
+      <p class="eyebrow" style="margin-bottom:10px">Volumes (${manifest.volumes.length})</p>
+      <div class="list">${pdfRows}</div>
+    </section>
+  </main>
+  <script>
+    const input=document.getElementById('filter');
+    const rows=[...document.querySelectorAll('.row')];
+    input.addEventListener('input',()=>{const q=input.value.trim().toLowerCase();rows.forEach(r=>{r.style.display=!q||r.dataset.title.includes(q)?'flex':'none';});});
+  </script>
+</body>
+</html>`;
+    await writeFile(path.join(artifactRoot, 'index.html'), pdfIndexHtml, 'utf8');
     console.log(`Master page progress: ${masterPages}/${manifest.targetMasterPages.minimum}-${manifest.targetMasterPages.maximum} pages`);
     console.log(`Created ${path.relative(repositoryRoot, metricsPath)}`);
   } finally {
