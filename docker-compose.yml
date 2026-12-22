@@ -2,16 +2,13 @@ name: macos-stack
 
 # Base configuration shared across all container instances
 x-macos-base: &macos-base
-  image: macos-server:latest
-  build:
-    context: .
-    dockerfile: Dockerfile
+  image: ${MACOS_SERVER_IMAGE:-ghcr.io/md-faizal/macos-server:latest}
   restart: unless-stopped
   command: ["sh", "infra/scripts/start-container.sh"]
   environment:
     - NODE_ENV=production
     - HOST=0.0.0.0
-    - NODE_OPTIONS=--max-old-space-size=400
+    - NODE_OPTIONS=--max-old-space-size=96
     - PORTAL_STATIC_DIR=/app/apps/customer-portal/dist
   env_file:
     - .env
@@ -33,11 +30,9 @@ x-macos-base: &macos-base
     - ./apps/customer-portal/dist:/app/apps/customer-portal/dist
     - ./infra/scripts:/app/infra/scripts
     - ./logs:/app/logs
-  deploy:
-    resources:
-      limits:
-        cpus: '1.0'
-        memory: 512M
+  mem_limit: ${MACOS_MEM_LIMIT:-128m}
+  memswap_limit: ${MACOS_MEM_LIMIT:-128m}
+  cpus: ${MACOS_CPUS:-0.5}
   logging:
     driver: "json-file"
     options:
@@ -64,7 +59,7 @@ services:
       - PORTAL_PORT=3005
       - HOST=0.0.0.0
       - DOCKER_SLOT=blue
-      - NODE_OPTIONS=--max-old-space-size=400
+      - NODE_OPTIONS=--max-old-space-size=96
       - PORTAL_STATIC_DIR=/app/apps/customer-portal/dist
 
   # Green Instance (Listens on port 3004)
@@ -80,5 +75,5 @@ services:
       - PORTAL_PORT=3005
       - HOST=0.0.0.0
       - DOCKER_SLOT=green
-      - NODE_OPTIONS=--max-old-space-size=400
+      - NODE_OPTIONS=--max-old-space-size=96
       - PORTAL_STATIC_DIR=/app/apps/customer-portal/dist
